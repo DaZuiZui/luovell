@@ -262,7 +262,7 @@ namespace MiniSoftware
                     sb.Append(text.InnerText);
                     pool.Add(text);
 
-                    var s = sb.ToString().TrimStart(); //TODO:
+                    var s = sb.ToString();
                     // TODO: check tag exist
                     // TODO: record tag text if without tag then system need to clear them
                     // TODO: every {{tag}} one <t>for them</t> and add text before first text and copy first one and remove {{, tagname, }}
@@ -278,7 +278,7 @@ namespace MiniSoftware
                                              s.Split(new[] { endForeachTag }, StringSplitOptions.None).Length - 1;
                     var ifTagContains = s.Split(new[] { ifTag }, StringSplitOptions.None).Length - 1 ==
                                         s.Split(new[] { endifTag }, StringSplitOptions.None).Length - 1;
-                    var tagContains = s.StartsWith(tagStart) && s.Contains(tagEnd);
+                    var tagContains = s.TrimStart().StartsWith(tagStart) && s.Contains(tagEnd);
 
                     if (foreachTagContains && ifTagContains && tagContains)
                     {
@@ -480,6 +480,7 @@ namespace MiniSoftware
         private static void ReplaceText(Paragraph p, WordprocessingDocument docx, Dictionary<string, object> tags)
         {
             var runs = p.Descendants<Run>().ToArray();
+            var replaced = false;
 
             foreach (var run in runs)
             {
@@ -508,6 +509,7 @@ namespace MiniSoftware
 
                         if (isFullMatch || partMatch.Success)
                         {
+                            replaced = true;
                             var key = isFullMatch ? tag.Key : partMatch.Groups[1].Value;
                             var value = isFullMatch ? tag.Value : GetObjVal(tags, key);
 
@@ -686,6 +688,17 @@ namespace MiniSoftware
                         }
                     }
                 }
+            }
+
+            if (!replaced)
+                return;
+
+            // Word can put the spaces around a placeholder in a separate run.
+            foreach (var text in p.Descendants<Text>())
+            {
+                var value = text.Text;
+                if (value.Length > 0 && (char.IsWhiteSpace(value[0]) || char.IsWhiteSpace(value[value.Length - 1])))
+                    text.Space = SpaceProcessingModeValues.Preserve;
             }
         }
 
