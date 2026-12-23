@@ -108,6 +108,24 @@ public class MiniExcelOpenXmlExporterTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void FastModeBackfillsDimensionForIteratorWithColumnGap()
+    {
+        static IEnumerable<RowWithColumnGap> Rows()
+        {
+            yield return new RowWithColumnGap { Id = 3, Count = 9 };
+        }
+
+        using var stream = new MemoryStream();
+        _excelExporter.Export(stream, Rows(), configuration: new OpenXmlConfiguration { FastMode = true });
+
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+        using var worksheet = archive.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        var sheet = XElement.Load(worksheet);
+        var dimension = sheet.Element(sheet.Name.Namespace + "dimension");
+        Assert.Equal("A1:C2", (string?)dimension?.Attribute("ref"));
+    }
+
+    [Fact]
     public void SaveAsFileWithDimensionByICollection()
     {
         //List<strongtype>
