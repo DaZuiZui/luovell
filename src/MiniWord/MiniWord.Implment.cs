@@ -245,19 +245,18 @@ namespace MiniSoftware
 
         private static void AvoidSplitTagText(OpenXmlElement xmlElement)
         {
-            var texts = xmlElement.Descendants<Text>().ToList();
+            const string tagStart = "{{";
+            const string tagEnd = "}}";
+            var texts = xmlElement.Descendants<Text>().Where(t => t.Text.Length > 0).ToList();
             var pool = new List<Text>();
             var sb = new StringBuilder();
-            var needAppend = false;
-            foreach (var text in texts)
+            for (var i = 0; i < texts.Count; i++)
             {
-                var clear = false;
-                if (text.InnerText.TrimStart().StartsWith("{"))
-                {
-                    needAppend = true;
-                }
-
-                if (needAppend)
+                var text = texts[i];
+                // Word can split the opening braces themselves across runs.
+                var splitOpening = text.Text.EndsWith("{", StringComparison.Ordinal) &&
+                                   i + 1 < texts.Count && texts[i + 1].Text.StartsWith("{", StringComparison.Ordinal);
+                if (pool.Count > 0 || text.Text.Contains(tagStart) || splitOpening)
                 {
                     sb.Append(text.InnerText);
                     pool.Add(text);
@@ -271,14 +270,14 @@ namespace MiniSoftware
                     const string endForeachTag = "endforeach}}";
                     const string ifTag = "{{if";
                     const string endifTag = "endif}}";
-                    const string tagStart = "{{";
-                    const string tagEnd = "}}";
 
                     var foreachTagContains = s.Split(new[] { foreachTag }, StringSplitOptions.None).Length - 1 ==
                                              s.Split(new[] { endForeachTag }, StringSplitOptions.None).Length - 1;
                     var ifTagContains = s.Split(new[] { ifTag }, StringSplitOptions.None).Length - 1 ==
                                         s.Split(new[] { endifTag }, StringSplitOptions.None).Length - 1;
-                    var tagContains = s.TrimStart().StartsWith(tagStart) && s.Contains(tagEnd);
+                    var lastOpening = s.LastIndexOf(tagStart, StringComparison.Ordinal);
+                    var tagContains = !splitOpening && lastOpening >= 0 &&
+                                      s.LastIndexOf(tagEnd, StringComparison.Ordinal) > lastOpening;
 
                     if (foreachTagContains && ifTagContains && tagContains)
                     {
@@ -294,15 +293,9 @@ namespace MiniSoftware
                             }
                         }
 
-                        clear = true;
+                        sb.Clear();
+                        pool.Clear();
                     }
-                }
-
-                if (clear)
-                {
-                    sb.Clear();
-                    pool.Clear();
-                    needAppend = false;
                 }
             }
         }
