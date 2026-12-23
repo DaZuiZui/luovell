@@ -7,6 +7,24 @@ namespace MiniExcelLib.OpenXml.Tests.Templates;
 
 public class MiniWordTemplateTests
 {
+    [Theory]
+    [InlineData("From {{na", "me}}")]
+    [InlineData("From {", "{name}}")]
+    public void SaveAsByTemplate_ReplacesSplitPlaceholderAfterText(string firstRun, string secondRun)
+    {
+        var paragraph = Render(new { name = "Ada" }, firstRun, secondRun);
+
+        Assert.Equal("From Ada", paragraph.InnerText);
+    }
+
+    [Fact]
+    public void SaveAsByTemplate_ReplacesSplitPlaceholderAfterCompletePlaceholder()
+    {
+        var paragraph = Render(new { first = "Ada", second = "Bob" }, "{{first}} to {{sec", "ond}}");
+
+        Assert.Equal("Ada to Bob", paragraph.InnerText);
+    }
+
     [Fact]
     public void SaveAsByTemplate_PreservesSpacesAcrossRuns()
     {
