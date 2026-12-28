@@ -1,0 +1,130 @@
+using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Wordprocessing;
+using Xunit;
+
+namespace Apache.Luovell.Tests.Word;
+
+public class MiniWordPlaceholderTests
+{
+    [Theory]
+    [InlineData("From {{na", "me}}")]
+    [InlineData("From {", "{name}}")]
+    public void SaveAsByTemplate_ReplacesSplitPlaceholderAfterText(string firstRun, string secondRun)
+    {
+        var paragraph = Render(new { name = "Ada" }, firstRun, secondRun);
+
+        Assert.Equal("From Ada", paragraph.InnerText);
+    }
+
+    [Fact]
+    public void SaveAsByTemplate_KeepsTrailingTextInItsBoldRun()
+    {
+        var template = new Paragraph(
+            new Run(new Text("From {{na")),
+            new Run(new RunProperties(new Bold()), new Text("me}} IMPORTANT")));
+
+        var paragraph = Assert.Single(RenderParagraphs(new { name = "Ada" }, template));
+
+        Assert.Collection(paragraph.Elements<Run>(),
+            first =>
+            {
+                Assert.Equal("From Ada", first.InnerText);
+                Assert.Null(first.RunProperties?.Bold);
+            },
+            second =>
+            {
+                Assert.Equal(" IMPORTANT", second.InnerText);
+                Assert.NotNull(second.RunProperties?.Bold);
+                Assert.Equal(SpaceProcessingModeValues.Preserve, second.GetFirstChild<Text>()!.Space?.Value);
+            });
+    }
+
+    [Fact]
+    public void SaveAsByTemplate_ReplacesSplitPlaceholderAfterCompletePlaceholder()
+    {
+        var paragraph = Render(new { first = "Ada", second = "Bob" }, "{{first}} to {{sec", "ond}}");
+
+        Assert.Equal("Ada to Bob", paragraph.InnerText);
+    }
+
+    [Fact]
+    public void SaveAsByTemplate_ReplacesBothNestedPropertiesWhenSecondIsSplit()
+    {
+        var paragraph = Render(new { person = new { first = "Ada", last = "Lovelace" } },
+            "From {{person.first}} to {{person.la", "st}}");
+
+        Assert.Equal("From Ada to Lovelace", paragraph.InnerText);
+    }
+
+    [Fact]
+    public void SaveAsByTemplate_KeepsUnmatchedOpeningBracesInTheirParagraph()
+    {
+        var paragraphs = RenderParagraphs(new { name = "Ada" },
+            WordTemplate.Paragraph("Example {{"), WordTemplate.Paragraph("Next {{name}}"));
+
+        Assert.Collection(paragraphs,
+            first => Assert.Equal("Example {{", first.InnerText),
+            second => Assert.Equal("Next Ada", second.InnerText));
+    }
+
+    [Fact]
+    public void SaveAsByTemplate_PreservesSpacesAcrossRuns()
+    {
+        var paragraph = Render(new { start = "11-may-2025", end = "11-may-2026" },
+            "From", "  {{sta", "rt}}  ", "to ", "{{end}}");
+
+        Assert.Equal("From  11-may-2025  to 11-may-2026", paragraph.InnerText);
+        foreach (var expected in new[] { "  11-may-2025", "  ", "to " })
+        {
+            var text = Assert.Single(paragraph.Descendants<Text>(), t => t.Text == expected);
+            Assert.Equal(SpaceProcessingModeValues.Preserve, text.Space?.Value);
+        }
+    }
+
+    [Fact]
+    public void SaveAsByTemplate_PreservesSpacesBetweenPlaceholdersInTheirOwnRun()
+    {
+        var paragraph = Render(new { first = "A", second = "B" }, "{{first}}", "  ", "{{second}}");
+
+        Assert.Equal("A  B", paragraph.InnerText);
+        var spaces = Assert.Single(paragraph.Descendants<Text>(), t => t.Text == "  ");
+        Assert.Equal(SpaceProcessingModeValues.Preserve, spaces.Space?.Value);
+    }
+
+    [Theory]
+    [InlineData(" {{name}}", "Ada", " Ada")]
+    [InlineData("{{name}} ", "Ada", "Ada ")]
+    [InlineData("{{name}}", "  Ada  ", "  Ada  ")]
+    public void SaveAsByTemplate_PreservesBoundarySpaces(string template, string name, string expected)
+    {
+        var paragraph = Render(new { name }, template);
+
+        Assert.Equal(expected, paragraph.InnerText);
+        var text = Assert.Single(paragraph.Descendants<Text>(), t => t.Text.Length > 0);
+        Assert.Equal(SpaceProcessingModeValues.Preserve, text.Space?.Value);
+    }
+
+    [Fact]
+    public void SaveAsByTemplate_LeavesAdjacentPlaceholdersWithoutSpaces()
+    {
+        var paragraph = Render(new { first = "A", second = "B" }, "{{first}}", "{{second}}");
+
+        Assert.Equal("AB", paragraph.InnerText);
+        Assert.All(paragraph.Descendants<Text>(), text => Assert.Null(text.Space));
+    }
+
+    private static Paragraph Render(object values, params string[] runs)
+        => Assert.Single(RenderParagraphs(values, new Paragraph(runs.Select(text => new Run(new Text(text))))));
+
+    private static Paragraph[] RenderParagraphs(object values, params Paragraph[] paragraphs)
+    {
+        var template = WordTemplate.Create(paragraphs);
+
+        using var output = new MemoryStream();
+        MiniWord.SaveAsByTemplate(output, template, values);
+        output.Position = 0;
+        using var result = WordprocessingDocument.Open(output, false);
+        return result.MainDocumentPart!.Document.Body!.Elements<Paragraph>().ToArray();
+    }
+}
