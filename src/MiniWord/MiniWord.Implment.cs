@@ -58,10 +58,8 @@ namespace Apache.Luovell
         private static void Generate(this OpenXmlElement xmlElement, WordprocessingDocument docx,
             Dictionary<string, object> tags)
         {
-            // avoid {{tag}} like <t>{</t><t>{</t> 
-            //AvoidSplitTagText(xmlElement);
-            // avoid {{tag}} like <t>aa{</t><t>{</t>  test in...
-            AvoidSplitTagText(xmlElement);
+            foreach (var paragraph in xmlElement.Descendants<Paragraph>())
+                AvoidSplitTagText(paragraph);
 
             // Render @foreach blocks.
             ReplaceForeachStatements(xmlElement, docx, tags);
@@ -243,11 +241,14 @@ namespace Apache.Luovell
             return GetObjVal(prop1Val, nextPropNames);
         }
 
-        private static void AvoidSplitTagText(OpenXmlElement xmlElement)
+        private static void AvoidSplitTagText(Paragraph paragraph)
         {
             const string tagStart = "{{";
             const string tagEnd = "}}";
-            var texts = xmlElement.Descendants<Text>().Where(t => t.Text.Length > 0).ToList();
+            // A text box can contain its own paragraphs inside this one.
+            var texts = paragraph.Descendants<Text>()
+                .Where(t => t.Text.Length > 0 && t.Ancestors<Paragraph>().First() == paragraph)
+                .ToList();
             var pool = new List<Text>();
             var sb = new StringBuilder();
             for (var i = 0; i < texts.Count; i++)
@@ -464,6 +465,24 @@ namespace Apache.Luovell
             return value;
         }
 
+        private static IEnumerable<string> GetMatchingKeys(string text, KeyValuePair<string, object> tag)
+        {
+            var prefix = "{{" + tag.Key;
+            if (!text.Contains(prefix))
+                return Enumerable.Empty<string>();
+
+            // A foreach block renders all of its fields together.
+            if (tag.Value is List<MiniWordForeach> rows && (text.Contains(prefix + "}}") ||
+                rows.Any(row => row.Value.Keys.Any(key => text.Contains(prefix + "." + key + "}}")))))
+                return new[] { tag.Key };
+
+            // A repaired text node can contain several paths under the same root.
+            var pattern = @"{{(" + Regex.Escape(tag.Key) + @"(?:\.\w+)*)}}";
+            return Regex.Matches(text, pattern).Cast<Match>()
+                .Select(match => match.Groups[1].Value)
+                .Distinct();
+        }
+
         /// <summary>
         /// Replaces property placeholders in a paragraph.
         /// </summary>
@@ -484,27 +503,13 @@ namespace Apache.Luovell
                 {
                     foreach (var tag in tags)
                     {
-                        var isFullMatch = t.Text.Contains($"{{{{{tag.Key}}}}}");
-                        // Match nested paths such as {{A.B.C.D}}.
-                        var partMatch = new Regex($".*{{{{({tag.Key}(\\.\\w+)+)}}}}.*").Match(t.Text);
-
-                        if (!isFullMatch && tag.Value is List<MiniWordForeach> forTags)
+                        foreach (var key in GetMatchingKeys(t.Text, tag))
                         {
-                            if (forTags.Any(forTag => forTag.Value.Keys.Any(dictKey =>
-                                {
-                                    var innerTag = "{{" + tag.Key + "." + dictKey + "}}";
-                                    return t.Text.Contains(innerTag);
-                                })))
-                            {
-                                isFullMatch = true;
-                            }
-                        }
+                            if (t.Parent == null)
+                                break;
 
-                        if (isFullMatch || partMatch.Success)
-                        {
                             replaced = true;
-                            var key = isFullMatch ? tag.Key : partMatch.Groups[1].Value;
-                            var value = isFullMatch ? tag.Value : GetObjVal(tags, key);
+                            var value = key == tag.Key ? tag.Value : GetObjVal(tags, key);
 
                             if (value is string[] || value is IList<string> || value is List<string>)
                             {
@@ -653,6 +658,9 @@ namespace Apache.Luovell
                             }
                         }
                     }
+
+                    if (t.Parent == null)
+                        continue;
 
                     t.Text = EvaluateIfStatement(t.Text);
 

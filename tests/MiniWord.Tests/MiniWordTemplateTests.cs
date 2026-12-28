@@ -1,9 +1,9 @@
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
-using MiniSoftware;
+using Xunit;
 
-namespace MiniExcelLib.OpenXml.Tests.Templates;
+namespace Apache.Luovell.Tests.Word;
 
 public class MiniWordTemplateTests
 {
@@ -23,6 +23,25 @@ public class MiniWordTemplateTests
         var paragraph = Render(new { first = "Ada", second = "Bob" }, "{{first}} to {{sec", "ond}}");
 
         Assert.Equal("Ada to Bob", paragraph.InnerText);
+    }
+
+    [Fact]
+    public void SaveAsByTemplate_ReplacesBothNestedPropertiesWhenSecondIsSplit()
+    {
+        var paragraph = Render(new { person = new { first = "Ada", last = "Lovelace" } },
+            "From {{person.first}} to {{person.la", "st}}");
+
+        Assert.Equal("From Ada to Lovelace", paragraph.InnerText);
+    }
+
+    [Fact]
+    public void SaveAsByTemplate_KeepsUnmatchedOpeningBracesInTheirParagraph()
+    {
+        var paragraphs = RenderParagraphs(new { name = "Ada" }, ["Example {{"], ["Next {{name}}"]);
+
+        Assert.Collection(paragraphs,
+            first => Assert.Equal("Example {{", first.InnerText),
+            second => Assert.Equal("Next Ada", second.InnerText));
     }
 
     [Fact]
@@ -71,18 +90,17 @@ public class MiniWordTemplateTests
     }
 
     private static Paragraph Render(object values, params string[] runs)
+        => Assert.Single(RenderParagraphs(values, runs));
+
+    private static Paragraph[] RenderParagraphs(object values, params string[][] paragraphs)
     {
-        using var template = new MemoryStream();
-        using (var document = WordprocessingDocument.Create(template, WordprocessingDocumentType.Document))
-        {
-            var paragraph = new Paragraph(runs.Select(text => new Run(new Text(text))));
-            document.AddMainDocumentPart().Document = new Document(new Body(paragraph));
-        }
+        var template = WordTemplate.Create(paragraphs.Select(runs =>
+            new Paragraph(runs.Select(text => new Run(new Text(text))))).ToArray());
 
         using var output = new MemoryStream();
-        MiniWord.SaveAsByTemplate(output, template.ToArray(), values);
+        MiniWord.SaveAsByTemplate(output, template, values);
         output.Position = 0;
         using var result = WordprocessingDocument.Open(output, false);
-        return result.MainDocumentPart!.Document.Body!.GetFirstChild<Paragraph>()!;
+        return result.MainDocumentPart!.Document.Body!.Elements<Paragraph>().ToArray();
     }
 }
