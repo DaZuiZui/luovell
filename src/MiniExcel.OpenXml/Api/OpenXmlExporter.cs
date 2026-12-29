@@ -1,7 +1,25 @@
-using MiniExcelLib.OpenXml.Writer;
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+using Apache.Luovell.OpenXml.Charts;
+using Apache.Luovell.OpenXml.Writer;
 
 // ReSharper disable once CheckNamespace
-namespace MiniExcelLib.OpenXml;
+namespace Apache.Luovell.OpenXml;
 
 public sealed partial class OpenXmlExporter
 {
@@ -63,6 +81,9 @@ public sealed partial class OpenXmlExporter
         bool printHeader = true, bool overwriteSheet = false, OpenXmlConfiguration? configuration = null, 
         IProgress<int>? progress = null, CancellationToken cancellationToken = default)
     {
+        if (value is OpenXmlChartSheet)
+            throw new NotSupportedException("Chart sheets can't be inserted into an existing workbook");
+
         stream.Seek(0, SeekOrigin.End);
         configuration ??= new OpenXmlConfiguration { FastMode = true };
 
@@ -94,6 +115,9 @@ public sealed partial class OpenXmlExporter
         bool printHeader = true, bool overwriteSheet = false, OpenXmlConfiguration? configuration = null, 
         IProgress<int>? progress = null, CancellationToken cancellationToken = default)
     {
+        if (value is OpenXmlChartSheet)
+            throw new NotSupportedException("Chart sheets can't be added to a copy of an existing workbook");
+
         var writer = await OpenXmlWriter
             .CreateForCopyAsync(inputStream, outputStream, value, sheetName, printHeader, configuration, cancellationToken)
             .ConfigureAwait(false);
