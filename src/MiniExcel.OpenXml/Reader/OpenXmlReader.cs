@@ -1,9 +1,26 @@
-using System.Collections.ObjectModel;
-using MiniExcelLib.OpenXml.Styles;
-using MiniExcelMapper = MiniExcelLib.Core.Reflection.MiniExcelMapper;
-using XmlReaderHelper = MiniExcelLib.OpenXml.Utils.XmlReaderHelper;
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
 
-namespace MiniExcelLib.OpenXml.Reader;
+using System.Collections.ObjectModel;
+using Apache.Luovell.OpenXml.Styles;
+using MiniExcelMapper = Apache.Luovell.Core.Reflection.MiniExcelMapper;
+using XmlReaderHelper = Apache.Luovell.OpenXml.Utils.XmlReaderHelper;
+
+namespace Apache.Luovell.OpenXml.Reader;
 
 internal partial class OpenXmlReader : IMiniExcelReader
 {
@@ -334,15 +351,16 @@ internal partial class OpenXmlReader : IMiniExcelReader
         }
 
         // row -> c, must after `if (nextRowIndex < rowIndex)` condition code, eg. The first empty row has no xml element,and the second row xml element is <row r="2"/>
-        if (!await reader.ReadFirstContentAsync(cancellationToken).ConfigureAwait(false) && !_config.IgnoreEmptyRows)
+        if (!await reader.ReadFirstContentAsync(cancellationToken).ConfigureAwait(false))
         {
             //Fill in case of self closed empty row tag eg. <row r="1"/>
-            yield return GetHeaders(hasHeaderRow, maxColumnIndex, headRows, startColumnIndex);
+            if (!_config.IgnoreEmptyRows)
+                yield return GetHeaders(hasHeaderRow, maxColumnIndex, headRows, startColumnIndex);
             yield break;
         }
 
         var cell = GetHeaders(hasHeaderRow, maxColumnIndex, headRows, startColumnIndex);
-        var columnIndex = withoutCr ? -1 : 0;
+        var columnIndex = -1;
         while (!reader.EOF)
         {
             if (reader.IsStartElement("c", Ns))
@@ -355,7 +373,7 @@ internal partial class OpenXmlReader : IMiniExcelReader
                 var cellValue = cellAndColumn.CellValue;
                 columnIndex = cellAndColumn.ColumnIndex;
 
-                if (_config.FillMergedCells)
+                if (_config.FillMergedCells && !string.IsNullOrEmpty(aR))
                 {
                     if (mergeCells?.MergesValues.ContainsKey(aR) ?? false)
                     {
@@ -415,12 +433,13 @@ internal partial class OpenXmlReader : IMiniExcelReader
                     sheetRecord = _sheetRecords?.SingleOrDefault(s => s.Name == sheetConfig.Name);
                 }
             }
+            ThrowIfChartSheet(sheetRecord);
             sheetEntry = sheets.Single(w => w.FullName.TrimStart('/') == $"xl/{sheetRecord?.Path}" || w.FullName == sheetRecord?.Path?.TrimStart('/'));
         }
         else if (sheets.Length > 1)
         {
             SetWorkbookRels(Archive.EntryCollection);
-            var s = _sheetRecords![0];
+            var s = GetDefaultSheet(_sheetRecords)!;
             sheetEntry = sheets.Single(w => w.FullName.TrimStart('/') == $"xl/{s.Path}" || w.FullName.TrimStart('/') == s.Path?.TrimStart('/'));
         }
         else
@@ -495,6 +514,26 @@ internal partial class OpenXmlReader : IMiniExcelReader
     private void SetWorkbookRels(ReadOnlyCollection<ZipArchiveEntry> entries)
     {
         _sheetRecords ??= GetWorkbookRels(entries);
+    }
+
+    // The sheet read when no name is given: the first one with cells
+    internal static SheetRecord? GetDefaultSheet(List<SheetRecord>? sheetRecords) => sheetRecords?.Find(s => !s.IsChartSheet);
+
+    // The sheet with the given name, or the default sheet without a name
+    internal static SheetRecord? GetSheet(List<SheetRecord>? sheetRecords, string? sheetName, StringComparison comparison)
+    {
+        if (string.IsNullOrEmpty(sheetName))
+            return GetDefaultSheet(sheetRecords);
+
+        var sheetRecord = sheetRecords?.Find(s => s.Name.Equals(sheetName, comparison));
+        ThrowIfChartSheet(sheetRecord);
+        return sheetRecord;
+    }
+
+    private static void ThrowIfChartSheet(SheetRecord? sheetRecord)
+    {
+        if (sheetRecord is { IsChartSheet: true })
+            throw new InvalidOperationException($"Sheet \"{sheetRecord.Name}\" is a chart sheet, which has no cells to read");
     }
 
     [CreateSyncVersion]
@@ -658,7 +697,7 @@ internal partial class OpenXmlReader : IMiniExcelReader
             if (!string.IsNullOrEmpty(aR) && referenceColumn > CellReferenceConverter.MaxColumnNumber)
                 throw new InvalidDataException($"Cell reference '{aR}' is invalid.");
 
-            newColumnIndex = columnIndex;
+            newColumnIndex = columnIndex + 1;
         }
 
         columnIndex = newColumnIndex;
@@ -829,7 +868,7 @@ internal partial class OpenXmlReader : IMiniExcelReader
                         maxRowIndex = row;
 
                         startCell = rs[0];
-                        endCell = rs[1];
+                        endCell = rs.Length > 1 ? rs[1] : rs[0];
 
                         break;
                     }

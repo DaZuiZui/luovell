@@ -1,4 +1,21 @@
-namespace MiniExcelLib.OpenXml.Templates;
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+namespace Apache.Luovell.OpenXml.Templates;
 
 internal partial class OpenXmlTemplate
 {
@@ -307,8 +324,7 @@ internal partial class OpenXmlTemplate
         SetRowScope(worksheetScope, sheetData, serializer);
 
         var conditionalFormatRanges = ParseConditionalFormatRanges(worksheet).ToList();
-        var newConditionalFormatRanges = new List<ConditionalFormatRange>();
-        newConditionalFormatRanges.AddRange(conditionalFormatRanges);
+        var conditionalFormatReplacements = new Dictionary<(int FormatIndex, int RangeIndex), List<Range>>();
 
         sheetData.RemoveAll();
         worksheet.Elements(SpreadsheetNs + "conditionalFormatting").Remove();
@@ -505,29 +521,39 @@ internal partial class OpenXmlTemplate
                 generateCellValuesContext = await GenerateCellValuesAsync(generateCellValuesContext, rowEndTag, addedRowPrefix, writer, serializer, rowXml, mergeRowCount, isHeaderRow, rowInfo, row, groupingRowDiff, innerXml, rowStartTag, row, cancellationToken).ConfigureAwait(false);
 
                 rowIndexDiff = generateCellValuesContext.RowIndexDiff;
-                headerDiff = generateCellValuesContext.HeaderDiff;
+                // Only active groups need skipped-item counts. Outside a group,
+                // RowIndexDiff already accounts for emitted rows; a fully skipped header removes one template row.
+                if (!groupingStarted)
+                {
+                    if (generateCellValuesContext.IsFirst && generateCellValuesContext.HeaderDiff > headerDiff)
+                        rowIndexDiff--;
+                }
+                else
+                    headerDiff = generateCellValuesContext.HeaderDiff;
+
                 prevHeader = generateCellValuesContext.PrevHeader;
                 newRowIndex = generateCellValuesContext.NewRowIndex;
 
                 enumrowend = newRowIndex - 1;
 
-                var conditionalFormats = conditionalFormatRanges.Where(cfr => cfr.Ranges.Any(r => r.ContainsRow(originRowIndex)));
-                foreach (var conditionalFormat in conditionalFormats)
+                for (var formatIndex = 0; formatIndex < conditionalFormatRanges.Count; formatIndex++)
                 {
-                    var newConditionalFormat = new XElement(conditionalFormat.Node);
-                    var sqref = newConditionalFormat.Attribute("sqref");
-                    var ranges = conditionalFormat.Ranges
-                        .Where(r => r.ContainsRow(originRowIndex))
-                        .Select(r => r with { StartRow = enumrowstart, EndRow = enumrowend })
-                        .ToList();
-
-                    sqref?.Value = string.Join(" ", ranges.Select(r => $"{CellReferenceConverter.GetAlphabeticalIndex(r.StartColumn)}{r.StartRow}:{CellReferenceConverter.GetAlphabeticalIndex(r.EndColumn)}{r.EndRow}"));
-                    newConditionalFormatRanges.Remove(conditionalFormat);
-                    newConditionalFormatRanges.Add(new ConditionalFormatRange
+                    var ranges = conditionalFormatRanges[formatIndex].Ranges;
+                    for (var rangeIndex = 0; rangeIndex < ranges.Count; rangeIndex++)
                     {
-                        Node = newConditionalFormat,
-                        Ranges = ranges
-                    });
+                        var range = ranges[rangeIndex];
+                        if (!range.ContainsRow(originRowIndex))
+                            continue;
+
+                        var key = (formatIndex, rangeIndex);
+                        if (!conditionalFormatReplacements.TryGetValue(key, out var replacements))
+                            conditionalFormatReplacements[key] = replacements = [];
+
+                        // A fully skipped header emits no rows, so its range must be removed rather than
+                        // rewritten to an invalid range such as A1:A0. Ranges that it does not cover remain.
+                        if (enumrowend >= enumrowstart)
+                            replacements.Add(range with { StartRow = enumrowstart, EndRow = enumrowend });
+                    }
                 }
             }
             else
@@ -559,6 +585,44 @@ internal partial class OpenXmlTemplate
         }
 
         #endregion
+
+        var newConditionalFormatRanges = new List<ConditionalFormatRange>();
+        for (var formatIndex = 0; formatIndex < conditionalFormatRanges.Count; formatIndex++)
+        {
+            var conditionalFormat = conditionalFormatRanges[formatIndex];
+            var ranges = new List<Range>();
+            var wasUpdated = false;
+            for (var rangeIndex = 0; rangeIndex < conditionalFormat.Ranges.Count; rangeIndex++)
+            {
+                if (conditionalFormatReplacements.TryGetValue((formatIndex, rangeIndex), out var replacements))
+                {
+                    wasUpdated = true;
+                    ranges.AddRange(replacements);
+                }
+                else
+                {
+                    ranges.Add(conditionalFormat.Ranges[rangeIndex]);
+                }
+            }
+
+            if (!wasUpdated)
+            {
+                newConditionalFormatRanges.Add(conditionalFormat);
+                continue;
+            }
+
+            if (ranges.Count == 0 || conditionalFormat.Node is null)
+                continue;
+
+            var newConditionalFormat = new XElement(conditionalFormat.Node);
+            newConditionalFormat.SetAttributeValue("sqref",
+                string.Join(" ", ranges.Select(r => $"{CellReferenceConverter.GetAlphabeticalIndex(r.StartColumn)}{r.StartRow}:{CellReferenceConverter.GetAlphabeticalIndex(r.EndColumn)}{r.EndRow}")));
+            newConditionalFormatRanges.Add(new ConditionalFormatRange
+            {
+                Node = newConditionalFormat,
+                Ranges = ranges
+            });
+        }
 
         await writer.WriteEndElementAsync().ConfigureAwait(false);
 
@@ -664,6 +728,12 @@ internal partial class OpenXmlTemplate
         var iEnumerableIndex = generateCellValuesContext.EnumerableIndex;
         var currentHeader = generateCellValuesContext.CurrentHeader;
         var canRemoveEmptyValuesDirectly = CanRemoveEmptyCellValuesDirectly(rowElement);
+        var headerPlaceholders = isHeaderRow
+            ? row.Elements(SpreadsheetNs + "c")
+                .SelectMany(cell => LiteralTemplateRegex.Matches(cell.Value).Cast<Match>())
+                .Select(match => match.Groups[1].Value)
+                .ToArray()
+            : [];
 
         // https://github.com/mini-software/MiniExcel/issues/771 Saving by template introduces unintended value replication in each row #771
         var notFirstRowElement = new XElement(rowElement);
@@ -814,7 +884,10 @@ internal partial class OpenXmlTemplate
 
                     rowXml.Replace($"@header{{{{{key}}}}}", replacementValue);
 
-                    if (isHeaderRow && row.Value.Contains(key))
+                    // A resolved nested placeholder still contributes through its owning member.
+                    if (isHeaderRow && headerPlaceholders.Any(placeholder =>
+                        string.Equals(placeholder, key, StringComparison.Ordinal) ||
+                        (placeholder.StartsWith(key + ".", StringComparison.Ordinal) && replacements.ContainsKey(placeholder))))
                     {
                         currentHeader += replacementValue;
                     }
@@ -1449,7 +1522,7 @@ internal partial class OpenXmlTemplate
                         }
                         if (!xRowInfo.PropsMap.TryGetValue(propNames[1], out var prop))
                         {
-                            v?.Value = v.Value.Replace($"{{{{{propNames[0]}.{propNames[1]}}}}}", "");
+                            // Keep the placeholder so repeated rows retain the surrounding literal text.
                             continue;
                         }
 
@@ -1533,6 +1606,9 @@ internal partial class OpenXmlTemplate
                         }
 
                         var column = dt.Columns[propNames[1]];
+                        if (column is null)
+                            continue; // not a column of the table, the placeholder is left empty when the rows are written
+
                         var type = Nullable.GetUnderlyingType(column.DataType) ?? column.DataType; //avoid nullable
                         if (!xRowInfo.PropsMap.ContainsKey(propNames[1]))
                             throw new InvalidDataException($"{propNames[0]} doesn't have {propNames[1]} property");
