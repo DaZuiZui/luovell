@@ -1,4 +1,21 @@
-namespace MiniExcelLib.OpenXml.Templates;
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+namespace Apache.Luovell.OpenXml.Templates;
 
 internal partial class OpenXmlTemplate
 {
@@ -307,8 +324,7 @@ internal partial class OpenXmlTemplate
         SetRowScope(worksheetScope, sheetData, serializer);
 
         var conditionalFormatRanges = ParseConditionalFormatRanges(worksheet).ToList();
-        var newConditionalFormatRanges = new List<ConditionalFormatRange>();
-        newConditionalFormatRanges.AddRange(conditionalFormatRanges);
+        var conditionalFormatReplacements = new Dictionary<(int FormatIndex, int RangeIndex), List<Range>>();
 
         sheetData.RemoveAll();
         worksheet.Elements(SpreadsheetNs + "conditionalFormatting").Remove();
@@ -505,29 +521,39 @@ internal partial class OpenXmlTemplate
                 generateCellValuesContext = await GenerateCellValuesAsync(generateCellValuesContext, rowEndTag, addedRowPrefix, writer, serializer, rowXml, mergeRowCount, isHeaderRow, rowInfo, row, groupingRowDiff, innerXml, rowStartTag, row, cancellationToken).ConfigureAwait(false);
 
                 rowIndexDiff = generateCellValuesContext.RowIndexDiff;
-                headerDiff = generateCellValuesContext.HeaderDiff;
+                // Only active groups need skipped-item counts. Outside a group,
+                // RowIndexDiff already accounts for emitted rows; a fully skipped header removes one template row.
+                if (!groupingStarted)
+                {
+                    if (generateCellValuesContext.IsFirst && generateCellValuesContext.HeaderDiff > headerDiff)
+                        rowIndexDiff--;
+                }
+                else
+                    headerDiff = generateCellValuesContext.HeaderDiff;
+
                 prevHeader = generateCellValuesContext.PrevHeader;
                 newRowIndex = generateCellValuesContext.NewRowIndex;
 
                 enumrowend = newRowIndex - 1;
 
-                var conditionalFormats = conditionalFormatRanges.Where(cfr => cfr.Ranges.Any(r => r.ContainsRow(originRowIndex)));
-                foreach (var conditionalFormat in conditionalFormats)
+                for (var formatIndex = 0; formatIndex < conditionalFormatRanges.Count; formatIndex++)
                 {
-                    var newConditionalFormat = new XElement(conditionalFormat.Node);
-                    var sqref = newConditionalFormat.Attribute("sqref");
-                    var ranges = conditionalFormat.Ranges
-                        .Where(r => r.ContainsRow(originRowIndex))
-                        .Select(r => r with { StartRow = enumrowstart, EndRow = enumrowend })
-                        .ToList();
-
-                    sqref?.Value = string.Join(" ", ranges.Select(r => $"{CellReferenceConverter.GetAlphabeticalIndex(r.StartColumn)}{r.StartRow}:{CellReferenceConverter.GetAlphabeticalIndex(r.EndColumn)}{r.EndRow}"));
-                    newConditionalFormatRanges.Remove(conditionalFormat);
-                    newConditionalFormatRanges.Add(new ConditionalFormatRange
+                    var ranges = conditionalFormatRanges[formatIndex].Ranges;
+                    for (var rangeIndex = 0; rangeIndex < ranges.Count; rangeIndex++)
                     {
-                        Node = newConditionalFormat,
-                        Ranges = ranges
-                    });
+                        var range = ranges[rangeIndex];
+                        if (!range.ContainsRow(originRowIndex))
+                            continue;
+
+                        var key = (formatIndex, rangeIndex);
+                        if (!conditionalFormatReplacements.TryGetValue(key, out var replacements))
+                            conditionalFormatReplacements[key] = replacements = [];
+
+                        // A fully skipped header emits no rows, so its range must be removed rather than
+                        // rewritten to an invalid range such as A1:A0. Ranges that it does not cover remain.
+                        if (enumrowend >= enumrowstart)
+                            replacements.Add(range with { StartRow = enumrowstart, EndRow = enumrowend });
+                    }
                 }
             }
             else
@@ -559,6 +585,44 @@ internal partial class OpenXmlTemplate
         }
 
         #endregion
+
+        var newConditionalFormatRanges = new List<ConditionalFormatRange>();
+        for (var formatIndex = 0; formatIndex < conditionalFormatRanges.Count; formatIndex++)
+        {
+            var conditionalFormat = conditionalFormatRanges[formatIndex];
+            var ranges = new List<Range>();
+            var wasUpdated = false;
+            for (var rangeIndex = 0; rangeIndex < conditionalFormat.Ranges.Count; rangeIndex++)
+            {
+                if (conditionalFormatReplacements.TryGetValue((formatIndex, rangeIndex), out var replacements))
+                {
+                    wasUpdated = true;
+                    ranges.AddRange(replacements);
+                }
+                else
+                {
+                    ranges.Add(conditionalFormat.Ranges[rangeIndex]);
+                }
+            }
+
+            if (!wasUpdated)
+            {
+                newConditionalFormatRanges.Add(conditionalFormat);
+                continue;
+            }
+
+            if (ranges.Count == 0 || conditionalFormat.Node is null)
+                continue;
+
+            var newConditionalFormat = new XElement(conditionalFormat.Node);
+            newConditionalFormat.SetAttributeValue("sqref",
+                string.Join(" ", ranges.Select(r => $"{CellReferenceConverter.GetAlphabeticalIndex(r.StartColumn)}{r.StartRow}:{CellReferenceConverter.GetAlphabeticalIndex(r.EndColumn)}{r.EndRow}")));
+            newConditionalFormatRanges.Add(new ConditionalFormatRange
+            {
+                Node = newConditionalFormat,
+                Ranges = ranges
+            });
+        }
 
         await writer.WriteEndElementAsync().ConfigureAwait(false);
 
@@ -664,6 +728,12 @@ internal partial class OpenXmlTemplate
         var iEnumerableIndex = generateCellValuesContext.EnumerableIndex;
         var currentHeader = generateCellValuesContext.CurrentHeader;
         var canRemoveEmptyValuesDirectly = CanRemoveEmptyCellValuesDirectly(rowElement);
+        var headerPlaceholders = isHeaderRow
+            ? row.Elements(SpreadsheetNs + "c")
+                .SelectMany(cell => LiteralTemplateRegex.Matches(cell.Value).Cast<Match>())
+                .Select(match => match.Groups[1].Value)
+                .ToArray()
+            : [];
 
         // https://github.com/mini-software/MiniExcel/issues/771 Saving by template introduces unintended value replication in each row #771
         var notFirstRowElement = new XElement(rowElement);
@@ -800,15 +870,24 @@ internal partial class OpenXmlTemplate
                         ? prop.Value.UnderlyingMemberType
                         : Nullable.GetUnderlyingType(propInfo.PropertyType) ?? propInfo.PropertyType;
 
+                    // The values of a dictionary key can have different types, so each value is formatted by its own type. Only a boolean
+                    // depends on the type of the key: it is "1" or "0" in a boolean cell, but "True" or "False" in a text cell.
+                    var isDictionaryBoolean = rowInfo.IsDictionary && cellValue is bool;
+                    if (rowInfo.IsDictionary && !isDictionaryBoolean)
+                        type = cellValue.GetType();
+
                     var replacementValue = GetFormattedValueWithImages(propInfo, cellValue, type);
                     
                     replacements[key] = replacementValue;
-                    if (cellValue is not byte[])
+                    if (cellValue is not byte[] && !isDictionaryBoolean)
                         FlattenAndFormatValues(replacements, key, cellValue, _configuration.RecursivePropertiesMaxDepth, propInfo);
 
                     rowXml.Replace($"@header{{{{{key}}}}}", replacementValue);
 
-                    if (isHeaderRow && row.Value.Contains(key))
+                    // A resolved nested placeholder still contributes through its owning member.
+                    if (isHeaderRow && headerPlaceholders.Any(placeholder =>
+                        string.Equals(placeholder, key, StringComparison.Ordinal) ||
+                        (placeholder.StartsWith(key + ".", StringComparison.Ordinal) && replacements.ContainsKey(placeholder))))
                     {
                         currentHeader += replacementValue;
                     }
@@ -1183,6 +1262,50 @@ internal partial class OpenXmlTemplate
         }
     }
 
+    private static void CollectDictionaryKeys(IDictionary<string, MemberInfo> propsMap, IDictionary<string, object?> dictionary)
+    {
+        foreach (var kv in dictionary)
+        {
+            if (!propsMap.TryGetValue(kv.Key, out var member))
+            {
+                member = new MemberInfo();
+                propsMap.Add(kv.Key, member);
+            }
+
+            // Text fits every value, so the other values of the key do not have to be checked.
+            if (member.UnderlyingMemberType == typeof(object))
+                continue;
+
+            // Empty values do not tell the type of the key: it stays null until the first value that is not empty.
+            if (kv.Value is not (null or DBNull))
+                member.UnderlyingMemberType = GetCommonType(member.UnderlyingMemberType, kv.Value.GetType());
+        }
+    }
+
+    /// <summary>
+    /// Returns a type that fits the values of both types: a numeric type if both are numeric, otherwise the closest common
+    /// base class, which is neither numeric nor boolean if the types differ, so that the cells are written as text.
+    /// Strings return <see cref="object"/>, because no other type can change the result.
+    /// </summary>
+    private static Type GetCommonType(Type? current, Type next)
+    {
+        if (next == typeof(string))
+            return typeof(object);
+
+        if (current is null || current == next)
+            return next;
+
+        if (IsNumber(current) && IsNumber(next))
+            return TypeHelper.IsNumericType(current) ? current : next; // `byte` and `sbyte` are not written as numbers
+
+        while (!current.IsAssignableFrom(next))
+            current = current.BaseType!;
+
+        return current;
+
+        static bool IsNumber(Type type) => !type.IsEnum && Type.GetTypeCode(type) is >= TypeCode.SByte and <= TypeCode.Decimal;
+    }
+
     private static void SetCellType(XElement cell, string type)
     {
         // Force inlineStr for strings
@@ -1340,11 +1463,8 @@ internal partial class OpenXmlTemplate
                                     if (element is IDictionary<string, object?> dic)
                                     {
                                         xRowInfo.IsDictionary = true;
-                                        xRowInfo.PropsMap = dic.ToDictionary(
-                                            kv => kv.Key,
-                                            kv => kv.Value is not null
-                                                ? new MemberInfo { UnderlyingMemberType = Nullable.GetUnderlyingType(kv.Value.GetType()) ?? kv.Value.GetType() }
-                                                : new MemberInfo { UnderlyingMemberType = typeof(object) });
+                                        xRowInfo.PropsMap = new Dictionary<string, MemberInfo>();
+                                        CollectDictionaryKeys(xRowInfo.PropsMap, dic);
                                     }
                                     else
                                     {
@@ -1376,6 +1496,13 @@ internal partial class OpenXmlTemplate
                                         xRowInfo.PropsMap = values;
                                     }
                                 }
+                                else if (xRowInfo.IsDictionary && element is IDictionary<string, object?> otherDic)
+                                {
+                                    // Dictionaries of the same collection can have different keys and types of values, so the first one does not describe them all.
+                                    // TODO: Collecting the members from the placeholders of the template would be a better solution, because members
+                                    // that the template does not use would not be read. It has to cover classes and DataTable as well as dictionaries.
+                                    CollectDictionaryKeys(xRowInfo.PropsMap, otherDic);
+                                }
 
                                 // ==== get dimension max rowindex ====
                                 if (!first) //avoid duplicate add first one, this row not add status  (https://user-images.githubusercontent.com/12729184/114851829-d2512580-9e14-11eb-8e7d-520c89a7ebee.png)
@@ -1395,7 +1522,7 @@ internal partial class OpenXmlTemplate
                         }
                         if (!xRowInfo.PropsMap.TryGetValue(propNames[1], out var prop))
                         {
-                            v?.Value = v.Value.Replace($"{{{{{propNames[0]}.{propNames[1]}}}}}", "");
+                            // Keep the placeholder so repeated rows retain the surrounding literal text.
                             continue;
                         }
 
@@ -1479,6 +1606,9 @@ internal partial class OpenXmlTemplate
                         }
 
                         var column = dt.Columns[propNames[1]];
+                        if (column is null)
+                            continue; // not a column of the table, the placeholder is left empty when the rows are written
+
                         var type = Nullable.GetUnderlyingType(column.DataType) ?? column.DataType; //avoid nullable
                         if (!xRowInfo.PropsMap.ContainsKey(propNames[1]))
                             throw new InvalidDataException($"{propNames[0]} doesn't have {propNames[1]} property");
