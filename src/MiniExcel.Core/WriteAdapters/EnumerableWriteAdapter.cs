@@ -1,10 +1,27 @@
-﻿namespace MiniExcelLib.Core.WriteAdapters;
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
 
-internal class EnumerableWriteAdapter(IEnumerable values, MiniExcelBaseConfiguration configuration) : IMiniExcelWriteAdapter
+namespace Apache.Luovell.Core.WriteAdapters;
+
+internal class EnumerableWriteAdapter(IEnumerable values, MiniExcelBaseConfiguration configuration) : IMiniExcelWriteAdapter, IDisposable
 {
     private readonly IEnumerable _values = values;
     private readonly MiniExcelBaseConfiguration _configuration = configuration;
-    private readonly Type? _genericType = TypeHelper.GetGenericIEnumerables(values).FirstOrDefault();
+    private readonly Type? _genericType = TypeHelper.GetEnumerableElementType(values);
 
     private IEnumerator? _enumerator;
     private bool _empty;
@@ -37,8 +54,7 @@ internal class EnumerableWriteAdapter(IEnumerable values, MiniExcelBaseConfigura
         }
         finally
         {
-            (_enumerator as IDisposable)?.Dispose();
-            _enumerator = null;
+            Dispose();
         }
     }
 
@@ -65,9 +81,15 @@ internal class EnumerableWriteAdapter(IEnumerable values, MiniExcelBaseConfigura
         }
         finally
         {
-            (_enumerator as IDisposable)?.Dispose();
-            _enumerator = null;
+            Dispose();
         }
+    }
+
+    public void Dispose()
+    {
+        var enumerator = _enumerator;
+        _enumerator = null;
+        (enumerator as IDisposable)?.Dispose();
     }
 
     private static CellWriteInfo[] GetRowValues(object currentValue, List<MiniExcelColumnMapping?> mappings)
@@ -81,7 +103,7 @@ internal class EnumerableWriteAdapter(IEnumerable values, MiniExcelBaseConfigura
             var cellValue = currentValue switch
             {
                 _ when map is null => null,
-                IDictionary<string, object> genericDictionary => genericDictionary[map.Key.ToString()],
+                IDictionary<string, object> genericDictionary => genericDictionary.TryGetValue(map.Key.ToString(), out var value) ? value : null,
                 IDictionary dictionary => dictionary[map.Key],
                 _ => map.MemberAccessor.GetValue(currentValue)
             };
