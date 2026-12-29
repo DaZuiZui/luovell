@@ -1,10 +1,25 @@
-﻿using System;
-using DocumentFormat.OpenXml;
-using DocumentFormat.OpenXml.Packaging;
-using MiniSoftware.Common.Enums;
-using MiniSoftware.Extensions;
+﻿// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
 
-namespace MiniSoftware
+using System;
+using Apache.Luovell.Common.Enums;
+using Apache.Luovell.Extensions;
+
+namespace Apache.Luovell
 {
     public enum MiniWordPictureWrappingType
     {
@@ -56,44 +71,21 @@ namespace MiniSoftware
             set => _extension = value;
         }
 
-        internal PartTypeInfo GetImagePartType
-        {
-            get
-            {
-                switch (Extension.ToLower())
-                {
-                    case "bmp": return ImagePartType.Bmp;
-                    case "emf": return ImagePartType.Emf;
-                    case "ico": return ImagePartType.Icon;
-                    case "jpg":
-                    case "jpeg":
-                        return ImagePartType.Jpeg;
-                    case "pcx": return ImagePartType.Pcx;
-                    case "png": return ImagePartType.Png;
-                    case "svg": return ImagePartType.Svg;
-                    case "tiff": return ImagePartType.Tiff;
-                    case "wmf": return ImagePartType.Wmf;
-                    default:
-                        throw new NotSupportedException($"{_extension} is not supported");
-                }
-            }
-        }
-
         public byte[] Bytes { get; set; }
 
         /// <summary>
         ///     Unit is Pixel
         /// </summary>
-        public Int64Value Width { get; set; }
+        public long Width { get; set; }
         
-        internal Int64Value Cx => Width * 9525;
+        internal long Cx => Width * 9525;
 
         /// <summary>
         ///     Unit is Pixel
         /// </summary>
-        public Int64Value Height { get; set; }
+        public long Height { get; set; }
 
         //format resource from http://openxmltrix.blogspot.com/2011/04/updating-images-in-image-placeholde-and.html
-        internal Int64Value Cy => Height * 9525;
+        internal long Cy => Height * 9525;
     }
 }
