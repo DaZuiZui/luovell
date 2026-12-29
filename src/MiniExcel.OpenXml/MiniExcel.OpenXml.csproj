@@ -1,12 +1,13 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <RootNamespace>MiniExcelLib.OpenXml</RootNamespace>
+        <RootNamespace>Apache.Luovell.OpenXml</RootNamespace>
     </PropertyGroup>
 
     <PropertyGroup>
         <Title>MiniExcel.OpenXml</Title>
         <PackageId>MiniExcel.OpenXml</PackageId>
+        <IsPackable>false</IsPackable>
     </PropertyGroup>
 
     <ItemGroup>

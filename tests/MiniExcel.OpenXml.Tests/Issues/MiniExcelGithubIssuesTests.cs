@@ -1,14 +1,31 @@
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
 using ClosedXML.Excel;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using MiniExcelLib.Core.Enums;
-using MiniExcelLib.Core.Exceptions;
-using MiniExcelLib.Core.Helpers;
-using MiniExcelLib.OpenXml.Picture;
-using MiniExcelLib.OpenXml.Tests.Utils;
-using MiniExcelLib.Tests.Common.Utils;
+using Apache.Luovell.Core.Enums;
+using Apache.Luovell.Core.Exceptions;
+using Apache.Luovell.Core.Helpers;
+using Apache.Luovell.OpenXml.Picture;
+using Apache.Luovell.OpenXml.Tests.Utils;
+using Apache.Luovell.Tests.Common.Utils;
 
-namespace MiniExcelLib.OpenXml.Tests.Issues;
+namespace Apache.Luovell.OpenXml.Tests.Issues;
 
 public class MiniExcelGithubIssuesTests(ITestOutputHelper output)
 {
@@ -544,7 +561,7 @@ public class MiniExcelGithubIssuesTests(ITestOutputHelper output)
             for (int i = 0; i < chars.Length; i++)
             {
                 _output.WriteLine($"{i}, {chars[i]}, {rows[i]}");
-                if (i is 13 or 9 or 10)
+                if (i is 9 or 10)
                     continue;
 
                 Assert.Equal(strings[i], rows[i]);
@@ -560,7 +577,7 @@ public class MiniExcelGithubIssuesTests(ITestOutputHelper output)
             for (int i = 0; i < chars.Length; i++)
             {
                 _output.WriteLine($"{i}, {chars[i]}, {rows[i]}");
-                if (i is 13 or 9 or 10)
+                if (i is 9 or 10)
                     continue;
 
                 Assert.Equal(strings[i], rows[i]);
@@ -1720,7 +1737,33 @@ public class MiniExcelGithubIssuesTests(ITestOutputHelper output)
 
         var part = mode == StringStorageMode.Shared ? "xl/sharedStrings.xml" : "xl/worksheets/sheet1.xml";
         var xml = SheetHelper.GetZipFileContent(path.ToString(), part);
-        Assert.Contains($"<x:t xml:space=\"preserve\">{name}</x:t>", xml);
+        // CR is written as _x000D_, and GetZipFileContent writes the remaining \n as Environment.NewLine
+        Assert.Contains($"<x:t xml:space=\"preserve\">{name.Replace("\r", "_x000D_").Replace("\n", Environment.NewLine)}</x:t>", xml);
+    }
+
+    /// A carriage return, and _xHHHH_ sequences that share an underscore, are written so that they read back as exported
+    [Theory]
+    [InlineData("a\r\nb", "a_x000D_\nb", StringStorageMode.Inline)]
+    [InlineData("a\r\nb", "a_x000D_\nb", StringStorageMode.Shared)]
+    [InlineData("a\rb", "a_x000D_b", StringStorageMode.Inline)]
+    [InlineData("a\rb", "a_x000D_b", StringStorageMode.Shared)]
+    [InlineData("_x0041_x0042_", "_x005F_x0041_x005F_x0042_", StringStorageMode.Inline)]
+    [InlineData("_x0041_x0042_", "_x005F_x0041_x005F_x0042_", StringStorageMode.Shared)]
+    [InlineData("_x0041_", "_x005F_x0041_", StringStorageMode.Inline)]
+    [InlineData("_x0041_", "_x005F_x0041_", StringStorageMode.Shared)]
+    public void TestExportCarriageReturnAndEscapedUnderscores(string name, string encoded, StringStorageMode mode)
+    {
+        using var path = AutoDeletingPath.Create();
+        var value = new[] { new { Name = name } };
+        _excelExporter.Export(path.ToString(), value, configuration: new OpenXmlConfiguration { StringStorageMode = mode });
+
+        var part = mode == StringStorageMode.Shared ? "xl/sharedStrings.xml" : "xl/worksheets/sheet1.xml";
+        using var archive = ZipFile.OpenRead(path.ToString());
+        using var reader = new StreamReader(archive.GetEntry(part)!.Open());
+        Assert.Contains($">{encoded}</x:t>", reader.ReadToEnd());
+
+        var rows = _excelImporter.Query(path.ToString(), true).ToList();
+        Assert.Equal(name, (string)rows[0].Name);
     }
 
     /// Prefix and suffix blank space are hidden by Excel after FillTemplate - https://github.com/mini-software/MiniExcel/issues/295
@@ -2405,7 +2448,7 @@ public class MiniExcelGithubIssuesTests(ITestOutputHelper output)
         Assert.Equal(1, enumerableWithCount.GetEnumeratorCount);
     }
 
-    // Exception : MiniExcelLibs.Core.Exceptions.ExcelInvalidCastException: 'ColumnName : Date, CellRow : 2, Value : 2021-01-31 10:03:00 +08:00, it can't cast to DateTimeOffset type.'
+    // Exception : Apache.Luovell.Core.Exceptions.ExcelInvalidCastException: 'ColumnName : Date, CellRow : 2, Value : 2021-01-31 10:03:00 +08:00, it can't cast to DateTimeOffset type.'
     [Fact]
     public void TestIssue430()
     {
