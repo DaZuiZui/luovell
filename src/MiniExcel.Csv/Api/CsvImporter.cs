@@ -1,5 +1,22 @@
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
 // ReSharper disable once CheckNamespace
-namespace MiniExcelLib.Csv;
+namespace Apache.Luovell.Csv;
 
 public partial class CsvImporter
 {
@@ -153,7 +170,7 @@ public partial class CsvImporter
                     var columnName = hasHeaderRow ? entry.Value?.ToString() : entry.Key;
                     if (columnName is { Length: > 0 }) // avoid #298 : Column '' does not belong to table
                     {
-                        var column = new DataColumn(columnName, typeof(object)) { Caption = columnName };
+                        var column = new DataColumn(columnName, typeof(object));
                         dt.Columns.Add(column);
                         columnDict.Add(entry.Key, columnName); //same column name throw exception???
                     }
@@ -214,11 +231,11 @@ public partial class CsvImporter
     public async Task<ICollection<string>> GetColumnNamesAsync(Stream stream, bool hasHeaderRow = false,
         CsvConfiguration? configuration = null, bool leaveOpen = false, CancellationToken cancellationToken = default)
     {
-        var enumerator = QueryAsync(stream, hasHeaderRow, configuration, leaveOpen: leaveOpen, cancellationToken).GetAsyncEnumerator(cancellationToken);
-        await using var disposableEnumerator = enumerator.ConfigureAwait(false);
+        var reader = new CsvReader(stream, configuration, leaveOpen);
+        await using var disposableReader = reader.ConfigureAwait(false);
 
-        if (await enumerator.MoveNextAsync().ConfigureAwait(false))
-            return (enumerator.Current as IDictionary<string, object>)?.Keys ?? [];
+        await foreach (var row in reader.QueryCoreAsync(hasHeaderRow, "A1", headerOnly: true, cancellationToken).ConfigureAwait(false))
+            return row.Keys;
 
         return [];
     }

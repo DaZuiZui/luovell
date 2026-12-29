@@ -1,11 +1,26 @@
-﻿using System;
-using DocumentFormat.OpenXml;
-using DocumentFormat.OpenXml.Packaging;
-using MiniExcelLib.Core.Helpers;
-using MiniSoftware.Common.Enums;
-using MiniSoftware.Extensions;
+﻿// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
 
-namespace MiniSoftware
+using System;
+using Apache.Luovell.Common.Enums;
+using Apache.Luovell.Core.Helpers;
+using Apache.Luovell.Extensions;
+
+namespace Apache.Luovell
 {
     public enum MiniWordPictureWrappingType
     {
@@ -57,43 +72,20 @@ namespace MiniSoftware
             set => _extension = value;
         }
 
-        internal PartTypeInfo GetImagePartType
-        {
-            get
-            {
-                switch (Extension.ToLower())
-                {
-                    case "bmp": return ImagePartType.Bmp;
-                    case "emf": return ImagePartType.Emf;
-                    case "ico": return ImagePartType.Icon;
-                    case "jpg":
-                    case "jpeg":
-                        return ImagePartType.Jpeg;
-                    case "pcx": return ImagePartType.Pcx;
-                    case "png": return ImagePartType.Png;
-                    case "svg": return ImagePartType.Svg;
-                    case "tiff": return ImagePartType.Tiff;
-                    case "wmf": return ImagePartType.Wmf;
-                    default:
-                        throw new NotSupportedException($"{_extension} is not supported");
-                }
-            }
-        }
-
         public byte[] Bytes { get; set; }
 
         /// <summary>Requested width in pixels. Zero selects automatic sizing when the picture is inserted.</summary>
-        public Int64Value Width { get; set; }
+        public long Width { get; set; }
 
         /// <summary>Requested height in pixels. Zero selects automatic sizing when the picture is inserted.</summary>
-        public Int64Value Height { get; set; }
+        public long Height { get; set; }
 
         internal void GetExtent(byte[] bytes, out long cx, out long cy)
         {
             const long emusPerPixel = 9525;
             const long fallback = 400 * emusPerPixel;
-            cx = checked((Width?.Value ?? 0) * emusPerPixel);
-            cy = checked((Height?.Value ?? 0) * emusPerPixel);
+            cx = checked(Width * emusPerPixel);
+            cy = checked(Height * emusPerPixel);
             if (cx > 0 && cy > 0)
                 return;
 
