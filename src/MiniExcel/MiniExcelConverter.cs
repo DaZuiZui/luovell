@@ -1,9 +1,26 @@
-using MiniExcelLib.Core.Helpers;
-using MiniExcelLib.Csv;
-using MiniExcelLib.OpenXml;
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+using Apache.Luovell.Core.Helpers;
+using Apache.Luovell.Csv;
+using Apache.Luovell.OpenXml;
 using Zomp.SyncMethodGenerator;
 
-namespace MiniExcelLib;
+namespace Apache.Luovell;
 
 /// <summary>
 /// Provides methods for converting between CSV and OpenXml (XLSX) documents.
@@ -24,7 +41,7 @@ public static partial class MiniExcelConverter
     public static async Task ConvertCsvToXlsxAsync(string csvPath, string xlsxPath, bool csvHasHeader = false, CancellationToken cancellationToken = default)
     {
 #if SYNC_ONLY
-        using var csvStream = MiniExcelLib.Core.Helpers.FileHelper.OpenSharedRead(csvPath);
+        using var csvStream = Apache.Luovell.Core.Helpers.FileHelper.OpenSharedRead(csvPath);
         using var xlsxStream = new FileStream(xlsxPath, FileMode.CreateNew);
 #else
         var csvStream = FileHelper.OpenSharedRead(csvPath);
@@ -76,7 +93,7 @@ public static partial class MiniExcelConverter
     public static async Task ConvertXlsxToCsvAsync(string xlsxPath, string csvPath, bool xlsxHasHeader = true, CancellationToken cancellationToken = default)
     {
 #if SYNC_ONLY
-        using var xlsxStream = MiniExcelLib.Core.Helpers.FileHelper.OpenSharedRead(xlsxPath);
+        using var xlsxStream = Apache.Luovell.Core.Helpers.FileHelper.OpenSharedRead(xlsxPath);
         using var csvStream = new FileStream(csvPath, FileMode.CreateNew);
 #else
         var xlsxStream = FileHelper.OpenSharedRead(xlsxPath);
