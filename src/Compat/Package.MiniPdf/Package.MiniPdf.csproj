@@ -1,11 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <PackageId>MiniWord</PackageId>
-        <Version>0.9.3-preview.1</Version>
-        <Title>MiniWord</Title>
-        <PackageTags>dotnet;word;docx;template;openxml;luovell;</PackageTags>
-        <Description>MiniWord compatibility package. Not recommended for new projects and may be removed in a future release. Install Apache.Luovell instead.</Description>
+        <PackageId>MiniPdf</PackageId>
+        <Version>0.43.3-preview.1</Version>
+        <Title>MiniPdf</Title>
+        <PackageTags>dotnet;pdf;excel;word;powerpoint;converter;luovell;</PackageTags>
+        <Description>MiniPdf compatibility package. Not recommended for new projects and may be removed in a future release. Install Apache.Luovell instead.</Description>
         <IncludeBuildOutput>false</IncludeBuildOutput>
         <IncludeSymbols>false</IncludeSymbols>
         <PackageReadmeFile>README.nuget.md</PackageReadmeFile>
@@ -21,7 +21,7 @@
         <PackageReference Remove="Microsoft.Bcl.Memory" />
         <PackageReference Remove="Zomp.SyncMethodGenerator" />
         <!-- Becomes the dependency on the module package in the nuspec, so the module package must be published before this one. -->
-        <ProjectReference Include="..\Word\Apache.Luovell.Word\Apache.Luovell.Word.csproj" />
+        <ProjectReference Include="..\..\Pdf\Apache.Luovell.Pdf\Apache.Luovell.Pdf.csproj" />
     </ItemGroup>
 
 </Project>
