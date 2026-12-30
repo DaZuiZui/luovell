@@ -382,6 +382,16 @@ public class MiniExcelOpenXmlImporterTests(ITestOutputHelper output)
         Assert.Equal(8209.76m, rows[4].Points);
     }
 
+    [Fact]
+    public void TimeSpanKeepsWholeSeconds()
+    {
+        using var path = AutoDeletingPath.Create();
+        MiniExcelV2.Exporters.GetOpenXmlExporter().Export(path.ToString(), new[] { new { Duration = TimeSpan.FromSeconds(11) } });
+
+        var row = _excelImporter.Query(path.ToString(), true).First();
+        Assert.Equal(TimeSpan.FromSeconds(11), (TimeSpan)row.Duration);
+    }
+
     [Theory]
     [InlineData(1, 1)]
     [InlineData(2, 28)]
@@ -395,16 +405,6 @@ public class MiniExcelOpenXmlImporterTests(ITestOutputHelper output)
 
         var row = _excelImporter.Query(stream, hasHeaderRow: true).Single();
         Assert.Equal(date, (DateTime)row.Date);
-    }
-
-    [Fact]
-    public void TimeSpanKeepsWholeSeconds()
-    {
-        using var path = AutoDeletingPath.Create();
-        MiniExcelV2.Exporters.GetOpenXmlExporter().Export(path.ToString(), new[] { new { Duration = TimeSpan.FromSeconds(11) } });
-
-        var row = _excelImporter.Query(path.ToString(), true).First();
-        Assert.Equal(TimeSpan.FromSeconds(11), (TimeSpan)row.Duration);
     }
 
     [Fact]
