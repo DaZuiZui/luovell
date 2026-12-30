@@ -2,12 +2,12 @@
 
     <PropertyGroup>
         <PackageId>MiniExcel</PackageId>
-        <Version>2.0.2-preview.1</Version>
+        <Version>2.0.2-preview.2</Version>
         <Title>MiniExcel</Title>
         <Product>MiniExcel</Product>
         <Company>Mini-Software</Company>
         <PackageTags>excel;xlsx;csv;micro-helper;mini;openxml;helper;</PackageTags>
-        <Description>Lightweight, fast and simple .NET processing tool for importing, exporting and templating spreadsheets.</Description>
+        <Description>MiniExcel compatibility package. Not recommended for new projects and may be removed in a future release. Install Apache.Luovell instead.</Description>
         <Authors>Wei Lin, Michele Bastione, PING-HSIU SHIH, Amos(izanhzh), eynarhaji, Mini-Software team</Authors>
         <Copyright>Mini-Software, 2021 onwards</Copyright>
         <PackageProjectUrl>https://github.com/mini-software/MiniExcel</PackageProjectUrl>
@@ -29,7 +29,8 @@
         <PackageReference Remove="Microsoft.Bcl.AsyncInterfaces" />
         <PackageReference Remove="Microsoft.Bcl.Memory" />
         <PackageReference Remove="Zomp.SyncMethodGenerator" />
-        <PackageReference Include="Apache.Luovell" Version="0.1.0-incubating" />
+        <!-- Becomes the dependency on the module package in the nuspec, so the module package must be published before this one. -->
+        <ProjectReference Include="..\Excel\Apache.Luovell.Excel\Apache.Luovell.Excel.csproj" />
     </ItemGroup>
 
 </Project>

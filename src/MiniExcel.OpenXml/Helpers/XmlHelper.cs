@@ -1,16 +1,32 @@
-﻿namespace MiniExcelLib.OpenXml.Helpers;
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
 
-/// <summary> XmlEncoder MIT Copyright ©2021 from https://github.com/ClosedXML </summary>
+namespace Apache.Luovell.OpenXml.Helpers;
+
 internal static partial class XmlHelper
 {
 #if NET
-    [GeneratedRegex("_(x[\\dA-Fa-f]{4})_", RegexOptions.Compiled)] private static partial Regex X4LRegexImpl();
+    [GeneratedRegex("_(?=x[\\dA-Fa-f]{4}_)", RegexOptions.Compiled)] private static partial Regex X4LRegexImpl();
     private static readonly Regex X4LRegex = X4LRegexImpl();
     
     [GeneratedRegex("_(X[\\dA-Fa-f]{4})_", RegexOptions.Compiled)] private static partial Regex UppercaseX4LRegexImpl();
     private static readonly Regex UppercaseX4LRegex = UppercaseX4LRegexImpl();
 #else
-    private static readonly Regex X4LRegex = new("_(x[\\dA-Fa-f]{4})_", RegexOptions.Compiled);
+    private static readonly Regex X4LRegex = new("_(?=x[\\dA-Fa-f]{4}_)", RegexOptions.Compiled);
     private static readonly Regex UppercaseX4LRegex = new("_(X[\\dA-Fa-f]{4})_", RegexOptions.Compiled);
 #endif
 
@@ -19,12 +35,17 @@ internal static partial class XmlHelper
         if (encodeStr is null)
             return null;
 
-        encodeStr = X4LRegex.Replace(encodeStr, "_x005F_$1_");
+        // Escape the underscore of every _xHHHH_, also when two of them
+        // share one (_x0041_x0042_), so Excel shows them as written
+        encodeStr = X4LRegex.Replace(encodeStr, "_x005F_");
 
         var sb = new StringBuilder(encodeStr.Length);
         foreach (var ch in encodeStr)
         {
-            if (XmlConvert.IsXmlChar(ch))
+            // XML parsers read a raw CR (or CRLF) as LF, so write CR the way Excel does
+            if (ch == '\r')
+                sb.Append("_x000D_");
+            else if (XmlConvert.IsXmlChar(ch))
                 sb.Append(ch);
             else
                 sb.Append(XmlConvert.EncodeName(ch.ToString()));

@@ -1,7 +1,7 @@
 using ClosedXML.Excel;
 using System.Xml.Linq;
 
-namespace MiniExcelLib.OpenXml.Tests.Templates;
+namespace Apache.Luovell.OpenXml.Tests.Templates;
 
 public class HorizontalFillTests
 {

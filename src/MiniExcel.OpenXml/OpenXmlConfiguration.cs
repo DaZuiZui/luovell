@@ -1,6 +1,23 @@
-using MiniExcelLib.OpenXml.Styles;
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
 
-namespace MiniExcelLib.OpenXml;
+using Apache.Luovell.OpenXml.Styles;
+
+namespace Apache.Luovell.OpenXml;
 
 public class OpenXmlConfiguration : MiniExcelBaseConfiguration
 {
@@ -9,6 +26,12 @@ public class OpenXmlConfiguration : MiniExcelBaseConfiguration
     public bool FillMergedCells { get; set; }
     public TableStyles TableStyles { get; set; } = TableStyles.Default;
     public bool AutoFilter { get; set; } = true;
+
+    /// <summary>
+    /// When set, each sheet's data is written as an Excel table in this style. The sheet-level <see cref="AutoFilter"/> is then left out.
+    /// </summary>
+    public OpenXmlTableOptions? Table { get; set; }
+
     public bool RightToLeft { get; set; } = false;
     public int FreezeRowCount { get; set; } = 1;
     public int FreezeColumnCount { get; set; } = 0;
