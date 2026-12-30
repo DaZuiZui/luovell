@@ -1,88 +1,122 @@
-# Contributing to MiniExcel
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one
+  or more contributor license agreements.  See the NOTICE file
+  distributed with this work for additional information
+  regarding copyright ownership.  The ASF licenses this file
+  to you under the Apache License, Version 2.0 (the
+  "License"); you may not use this file except in compliance
+  with the License.  You may obtain a copy of the License at
 
-Thank you for your enthusiasm and generosity in wanting to contribute to the project!
+    http://www.apache.org/licenses/LICENSE-2.0
 
-We kindly ask you to follow the guidelines hereby specified. 
+  Unless required by applicable law or agreed to in writing,
+  software distributed under the License is distributed on an
+  "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+  KIND, either express or implied.  See the License for the
+  specific language governing permissions and limitations
+  under the License.
+-->
 
-## Reporting an issue
+# Contributing to Apache Luovell
 
-Bugs are tracked via [GitHub issues](https://github.com/mini-software/miniexcel/issues/).
-The issue template will help you on the way to create a new one:
+Apache Luovell is an Apache Incubator project. Contributions are welcome under
+the terms of the Apache License 2.0 and are governed by the
+[ASF contributor agreements](https://www.apache.org/legal/contributor-agreements.html).
 
-* Create an issue via the [issues list](https://github.com/mini-software/miniexcel/issues/new?template=bug_report.md)
-* Include the versions of MiniExcel that are affected
-* Specify the target framework and operating system
-* Describe the differences between the expected behaviour and the actual behaviour
-* Provide a minimum code sample that reproduces the issue
+## Report issues and propose changes
 
-## Requesting a feature/enhancement
+Use the [issue tracker](https://github.com/apache/luovell/issues) to report bugs
+and request enhancements. Search existing issues before opening a new one.
 
-Similarly, feature requests are also tracked via [GitHub](https://github.com/mini-software/miniexcel/issues/) issues.
-The issue template will help you on the way once again:
+When reporting a bug, include:
 
-* Create an issue via the [issues list](https://github.com/mini-software/MiniExcel/issues/new?template=feature_request.md) 
-* Explain your motivations for the feature to be included
-* Describe how the feature would work
-* Include workarounds where applicable
+- The affected Luovell version
+- The target framework and operating system
+- Expected and actual behavior
+- A minimal reproduction
+- Relevant logs or stack traces
 
-## Making a PR
+Create or reference an issue before opening a pull request unless the change is
+purely editorial.
 
-**Please do not open a PR that does not reference an issue**.
-* If an issue does not already exist please create one via the issues list 
-* Fork the repository and create a branch with a descriptive name
-* Attempt to make commits of logical units
-* Verify the solution builds successfully and all tests pass
-* Create the PR making sure:
-    * It references the issue addressed by the PR
-    * Unit tests for the changes have been added
-    * Documentation has been updated where necessary
+## Set up the project
 
-### Pull request reviews
+Clone the repository and use a .NET SDK that supports the target frameworks in
+the solution. Restore dependencies and run the relevant tests:
+
+```sh
+dotnet restore Luovell.slnx
+dotnet test Luovell.slnx --no-restore
+```
+
+## Submit a pull request
+
+- Create a focused branch with a descriptive name
+- Keep commits logically grouped and avoid unrelated changes
+- Add or update tests for behavior changes
+- Update documentation for public API or workflow changes
+- Run the relevant build and tests before submitting
+- New source and documentation files carry the ASF license header (checked by CI)
+- Reference the related issue in the pull request description
 
 PRs targeting `master` have no fixed minimum approval count. Maintainers can
 request reviewers directly on GitHub and should seek review for high-impact
 changes, including public API changes, architecture changes, and breaking
 changes. Existing branch protections still apply.
 
-## Test and benchmark dependencies
+## License headers
 
-The default solution and regular unit tests do not reference EPPlus or NPOI.
-OpenXML regression tests use ClosedXML 0.105.0 (MIT) and direct package/XML
-assertions. The xUnit 2.9.3 test framework is licensed under Apache-2.0.
-The SQLite-backed reader/insertion tests use Microsoft.Data.Sqlite 10.0.16
-(MIT); its transitive SQLitePCLRaw 2.1.14 packages are Apache-2.0 and the
-bundled SQLite engine is public domain. Microsoft.Data.Sqlite is referenced
-only by the test projects, not by production projects or production NuGet
-packages.
-These license declarations are from the pinned NuGet packages; this is not a
-blanket compliance assessment of every transitive dependency or test fixture.
+Every source file and documentation file carries the Apache License 2.0 header.
+The `License header` workflow checks every pull request and every push to
+`master` with [Apache SkyWalking Eyes](https://github.com/apache/skywalking-eyes),
+so a new file without the header fails the check.
 
-All benchmarks, input data, historical results, and the benchmark workflow
-are maintained separately in
-[mini-software/MiniExcel.Benchmarks](https://github.com/mini-software/MiniExcel.Benchmarks).
-The benchmark repository pins MiniExcel source as a Git submodule. No benchmark
-project is referenced by this solution, production packages, or regular
-CI/release builds, and benchmark sources are not part of this repository's
-new source-release archives.
+Files that are exempt, such as test fixtures, binary files, JSON files,
+generated `*.Designer.cs` files, third-party code, and project, solution and
+resource files, are listed in `.licenserc.yaml` together with the reason.
 
-EPPlus 7.7.3 and NPOI 2.8.0 are used only by the optional comparison project
-in that repository. Its
-[instructions](https://github.com/mini-software/MiniExcel.Benchmarks/tree/main/benchmarks/MiniExcel.ComparisonBenchmarks)
-describe the package licenses and explicit opt-in requirements. Moving a
-dependency to another repository does not waive its license conditions.
-Confirm the intended usage and ASF source/binary release contents with mentors
-during incubation. Historical tags and archives are unchanged by this move.
+To add the header to a new file:
 
-## AI Usage
+- Copy it from an existing file of the same type. The comment style depends on
+  the type: `//` in `.cs`, `#` in `.yml`, `.ps1` and `.editorconfig`, an HTML
+  comment in `.md` and `.props`, and `@* ... *@` in `.razor`.
+- Place it after anything that has to stay first in the file: a UTF-8 byte
+  order mark, a `#!` line or an XML declaration.
+- Keep the line endings of the file. Most `.cs` files use CRLF.
 
-The use of AI agents is allowed for generating bugfixes, unit tests and documentation.
-Please make sure to review all AI contributions submitted on your behalf.
+To run the same check locally, install the tool with Go and run it from the
+repository root. The result of the CI check is what counts.
 
-We kindly ask you to refrain from using AI to generate new features, 
-as it becomes increasingly difficult and time-consuming for the maintainers to review them, integrate them appropriately into the codebase, and ultimately maintain them indefinitely.
+```sh
+go install github.com/apache/skywalking-eyes/cmd/license-eye@v0.9.0
+license-eye -c .licenserc.yaml header check
+```
 
-## Questions?
+Do not run `license-eye header fix` on this repository. It writes LF line
+endings into CRLF files, puts the header above a `#!` line (which breaks
+`samples/MiniExcel.Samples.FileBasedApp/export.cs` with error CS9378), and has
+no comment style for `.razor`, `.ps1` and `.runsettings` files.
 
-Feel free to open a discussion or contact the maintainers directly via email if you have further inquiries.
+## Test dependencies
 
-Finally, when contributing please keep in mind our [Code of Conduct](CODE_OF_CONDUCT.md).
+The default solution and regular tests do not reference EPPlus or NPOI.
+OpenXML regression tests use ClosedXML 0.105.0 under the MIT license and
+Microsoft.Data.Sqlite 10.0.16 under the MIT license. The SQLite transitive
+dependencies include SQLitePCLRaw 2.1.14 under the Apache 2.0 license and a
+public-domain SQLite engine.
+
+These declarations describe pinned test dependencies rather than a blanket
+compliance assessment of every transitive dependency or test fixture.
+
+## AI-assisted contributions
+
+AI assistance is permitted. Contributors remain responsible for reviewing,
+testing, and understanding every submitted change, including its security,
+licensing, and compatibility implications.
+
+## Communication
+
+Use GitHub issues for tracked work and
+[GitHub Discussions](https://github.com/apache/luovell/discussions) for broader
+questions. Project mailing-list details are available through the
+[Apache Luovell website](https://luovell.apache.org/).

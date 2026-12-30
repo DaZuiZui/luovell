@@ -1,4 +1,4 @@
-namespace MiniExcelLib.OpenXml;
+namespace Apache.Luovell.OpenXml;
 
 /// <summary>Groups the first column of a filled template range and sums the second column.</summary>
 public sealed class OpenXmlPivotTable
