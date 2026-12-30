@@ -1,9 +1,26 @@
-using ClosedXML.Excel;
-using MiniExcelLib.Core.Exceptions;
-using MiniExcelLib.OpenXml.Tests.Utils;
-using MiniExcelLib.Tests.Common.Utils;
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
 
-namespace MiniExcelLib.OpenXml.Tests.Issues;
+using ClosedXML.Excel;
+using Apache.Luovell.Core.Exceptions;
+using Apache.Luovell.OpenXml.Tests.Utils;
+using Apache.Luovell.Tests.Common.Utils;
+
+namespace Apache.Luovell.OpenXml.Tests.Issues;
 
 public class MiniExcelGithubIssuesAsyncTests(ITestOutputHelper output)
 {
@@ -380,7 +397,7 @@ public class MiniExcelGithubIssuesAsyncTests(ITestOutputHelper output)
         for (int i = 0; i < chars.Length; i++)
         {
             _output.WriteLine($"{i}, {chars[i]}, {rows2[i]}");
-            if (i is not (9 or 10 or 13)) 
+            if (i is not (9 or 10))
                 Assert.Equal(strings[i], rows2[i]);
         }
 
@@ -394,7 +411,7 @@ public class MiniExcelGithubIssuesAsyncTests(ITestOutputHelper output)
         for (int i = 0; i < chars.Length; i++)
         {
             _output.WriteLine($"{i}, {chars[i]}, {rows[i]}");
-            if (i is not (13 or 9 or 10))
+            if (i is not (9 or 10))
                 Assert.Equal(strings[i], rows[i]);
         }
     }

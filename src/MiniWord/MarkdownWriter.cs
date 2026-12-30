@@ -1,15 +1,32 @@
-namespace MiniSoftware
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+namespace Apache.Luovell
 {
-    using DocumentFormat.OpenXml;
-    using DocumentFormat.OpenXml.Packaging;
-    using DocumentFormat.OpenXml.Wordprocessing;
     using System;
     using System.Globalization;
+    using System.IO;
     using System.Linq;
     using System.Text.RegularExpressions;
+    using System.Xml.Linq;
 
     internal sealed class MarkdownWriter
     {
+        private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
         private static readonly Regex Heading = new Regex(@"^(#{1,6})\s+(.+)$");
         private static readonly Regex ListItem = new Regex(@"^(?:[-+*]|([0-9]{1,9})\.)\s+(.+)$");
         private static readonly Regex Divider = new Regex(@"^:?-{3,}:?$");
@@ -19,20 +36,23 @@ namespace MiniSoftware
             @"|(?<!\*)\*(?!\s)(?<italic>[^*]+)(?<!\s)\*(?!\*)" +
             @"|(?<!\w)_(?!\s)(?<italic>[^_]+)(?<!\s)_(?!\w)");
 
-        private readonly MainDocumentPart part;
-        private readonly Body body = new Body();
+        private readonly MiniWordPackage package = new MiniWordPackage();
+        private readonly XElement body = new XElement(W + "body");
+        private readonly MiniWordPart part;
+        private XElement styles;
+        private XElement numbering;
         private int listId;
 
-        internal MarkdownWriter(MainDocumentPart part)
+        internal MarkdownWriter()
         {
-            this.part = part;
-            part.Document = new Document(body);
+            part = new MiniWordPart("word/document.xml", new XDocument(
+                new XElement(W + "document", new XAttribute(XNamespace.Xmlns + "w", W), body)));
         }
 
-        internal void Write(string markdown)
+        internal void Write(Stream stream, string markdown)
         {
             var lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-            Paragraph paragraph = null;
+            XElement paragraph = null;
             for (var i = 0; i < lines.Length; i++)
             {
                 var line = lines[i].Trim();
@@ -46,7 +66,7 @@ namespace MiniSoftware
                 if (heading.Success)
                 {
                     var style = HeadingStyle(heading.Groups[1].Length);
-                    body.Append(CreateParagraph(heading.Groups[2].Value, new ParagraphProperties(style)));
+                    body.Add(CreateParagraph(heading.Groups[2].Value, style));
                     paragraph = null;
                     continue;
                 }
@@ -60,47 +80,69 @@ namespace MiniSoftware
                 }
 
                 if (paragraph == null)
-                    paragraph = body.AppendChild(new Paragraph());
+                {
+                    paragraph = new XElement(W + "p");
+                    body.Add(paragraph);
+                }
                 else
-                    paragraph.Append(TextRun(" "));
+                {
+                    paragraph.Add(TextRun(" "));
+                }
                 AppendInline(paragraph, line);
             }
 
-            if (!body.HasChildren)
-                body.Append(new Paragraph());
+            if (!body.HasElements)
+                body.Add(new XElement(W + "p"));
+
+            package.CreateDocument(part, styles, numbering);
+            package.Save(stream);
         }
 
-        private ParagraphStyleId HeadingStyle(int level)
+        private static XElement Property(string name, object value)
         {
-            if (part.StyleDefinitionsPart == null)
+            return new XElement(W + name, new XAttribute(W + "val", value));
+        }
+
+        private XElement HeadingStyle(int level)
+        {
+            if (styles == null)
             {
-                var styles = new Styles();
-                part.AddNewPart<StyleDefinitionsPart>().Styles = styles;
-                var sizes = new[] { "40", "34", "30", "26", "24", "22" };
+                styles = new XElement(W + "styles", new XAttribute(XNamespace.Xmlns + "w", W));
+                var sizes = new[] { 40, 34, 30, 26, 24, 22 };
                 for (var i = 0; i < sizes.Length; i++)
                 {
-                    styles.Append(new Style(
-                        new StyleName { Val = "heading " + (i + 1) },
-                        new StyleParagraphProperties(new KeepNext(), new OutlineLevel { Val = i }),
-                        new StyleRunProperties(new Bold(), new FontSize { Val = sizes[i] }))
-                    {
-                        Type = StyleValues.Paragraph,
-                        StyleId = "Heading" + (i + 1)
-                    });
+                    styles.Add(new XElement(W + "style",
+                        new XAttribute(W + "type", "paragraph"), new XAttribute(W + "styleId", "Heading" + (i + 1)),
+                        Property("name", "heading " + (i + 1)),
+                        new XElement(W + "pPr", new XElement(W + "keepNext"), Property("outlineLvl", i)),
+                        new XElement(W + "rPr", new XElement(W + "b"), Property("sz", sizes[i]))));
                 }
             }
-            return new ParagraphStyleId { Val = "Heading" + level };
+            return Property("pStyle", "Heading" + level);
         }
 
         private void WriteList(string[] lines, ref int index, Match item)
         {
             var start = item.Groups[1];
-            StartList(start.Success ? int.Parse(start.Value, CultureInfo.InvariantCulture) : (int?)null);
+            if (numbering == null)
+            {
+                numbering = new XElement(W + "numbering", new XAttribute(XNamespace.Xmlns + "w", W),
+                    ListDefinition(0, "bullet", "•"), ListDefinition(1, "decimal", "%1."));
+            }
+
+            var instance = new XElement(W + "num", new XAttribute(W + "numId", ++listId),
+                Property("abstractNumId", start.Success ? 1 : 0));
+            if (start.Success)
+            {
+                instance.Add(new XElement(W + "lvlOverride", new XAttribute(W + "ilvl", 0),
+                    Property("startOverride", int.Parse(start.Value, CultureInfo.InvariantCulture))));
+            }
+            numbering.Add(instance);
+
             while (true)
             {
-                var numbering = new NumberingProperties(new NumberingLevelReference { Val = 0 },
-                    new NumberingId { Val = listId });
-                body.Append(CreateParagraph(item.Groups[2].Value, new ParagraphProperties(numbering)));
+                var properties = new XElement(W + "numPr", Property("ilvl", 0), Property("numId", listId));
+                body.Add(CreateParagraph(item.Groups[2].Value, properties));
                 if (index + 1 == lines.Length) break;
 
                 item = ListItem.Match(lines[index + 1].Trim());
@@ -109,30 +151,13 @@ namespace MiniSoftware
             }
         }
 
-        private void StartList(int? start)
+        private static XElement ListDefinition(int id, string format, string marker)
         {
-            if (part.NumberingDefinitionsPart == null)
-            {
-                part.AddNewPart<NumberingDefinitionsPart>().Numbering = new Numbering(
-                    ListDefinition(0, NumberFormatValues.Bullet, "•"),
-                    ListDefinition(1, NumberFormatValues.Decimal, "%1."));
-            }
-
-            var instance = new NumberingInstance(new AbstractNumId { Val = start.HasValue ? 1 : 0 })
-            {
-                NumberID = ++listId
-            };
-            if (start.HasValue)
-                instance.Append(new LevelOverride(new StartOverrideNumberingValue { Val = start.Value }) { LevelIndex = 0 });
-            part.NumberingDefinitionsPart.Numbering.Append(instance);
-        }
-
-        private static AbstractNum ListDefinition(int id, NumberFormatValues format, string marker)
-        {
-            var level = new Level(new StartNumberingValue { Val = 1 }, new NumberingFormat { Val = format },
-                new LevelText { Val = marker },
-                new PreviousParagraphProperties(new Indentation { Left = "720", Hanging = "360" })) { LevelIndex = 0 };
-            return new AbstractNum(level) { AbstractNumberId = id };
+            var indent = new XElement(W + "ind", new XAttribute(W + "left", 720), new XAttribute(W + "hanging", 360));
+            var level = new XElement(W + "lvl", new XAttribute(W + "ilvl", 0),
+                Property("start", 1), Property("numFmt", format), Property("lvlText", marker),
+                new XElement(W + "pPr", indent));
+            return new XElement(W + "abstractNum", new XAttribute(W + "abstractNumId", id), level);
         }
 
         private bool TryWriteTable(string[] lines, ref int index)
@@ -145,21 +170,17 @@ namespace MiniSoftware
             if (header.Length < 2 || header.Length != divider.Length || !divider.All(cell => Divider.IsMatch(cell)))
                 return false;
 
-            var grid = new TableGrid();
-            for (var column = 0; column < header.Length; column++)
-                grid.Append(new GridColumn());
-            var borders = new TableBorders(
-                new TopBorder { Val = BorderValues.Single }, new LeftBorder { Val = BorderValues.Single },
-                new BottomBorder { Val = BorderValues.Single }, new RightBorder { Val = BorderValues.Single },
-                new InsideHorizontalBorder { Val = BorderValues.Single }, new InsideVerticalBorder { Val = BorderValues.Single });
-            var table = body.AppendChild(new Table(new TableProperties(borders), grid));
-            table.Append(CreateRow(header, true));
+            var grid = new XElement(W + "tblGrid", header.Select(cell => new XElement(W + "gridCol")));
+            var edges = new[] { "top", "left", "bottom", "right", "insideH", "insideV" };
+            var borders = new XElement(W + "tblBorders", edges.Select(edge => Property(edge, "single")));
+            var table = new XElement(W + "tbl", new XElement(W + "tblPr", borders), grid, CreateRow(header, true));
+            body.Add(table);
             index++;
             while (index + 1 < lines.Length && lines[index + 1].Contains("|"))
             {
                 var cells = Cells(lines[index + 1]);
                 if (cells.Length != header.Length) break;
-                table.Append(CreateRow(cells, false));
+                table.Add(CreateRow(cells, false));
                 index++;
             }
             return true;
@@ -173,66 +194,71 @@ namespace MiniSoftware
             return line.Split('|').Select(cell => cell.Trim()).ToArray();
         }
 
-        private TableRow CreateRow(string[] cells, bool header)
+        private XElement CreateRow(string[] cells, bool header)
         {
-            var row = new TableRow();
+            var row = new XElement(W + "tr");
             if (header)
-                row.Append(new TableRowProperties(new TableHeader()));
+                row.Add(new XElement(W + "trPr", new XElement(W + "tblHeader")));
             foreach (var cell in cells)
             {
                 var paragraph = CreateParagraph(cell);
                 if (header)
                 {
-                    foreach (var run in paragraph.Descendants<Run>())
-                        run.RunProperties.Bold = new Bold();
+                    foreach (var properties in paragraph.Descendants(W + "rPr"))
+                    {
+                        if (properties.Element(W + "b") == null)
+                            properties.AddFirst(new XElement(W + "b"));
+                    }
                 }
-                row.Append(new TableCell(paragraph));
+                row.Add(new XElement(W + "tc", paragraph));
             }
             return row;
         }
 
-        private Paragraph CreateParagraph(string text, ParagraphProperties properties = null)
+        private XElement CreateParagraph(string text, XElement property = null)
         {
-            var paragraph = new Paragraph { ParagraphProperties = properties };
+            var paragraph = new XElement(W + "p");
+            if (property != null)
+                paragraph.Add(new XElement(W + "pPr", property));
             AppendInline(paragraph, text);
             return paragraph;
         }
 
-        private void AppendInline(Paragraph paragraph, string text)
+        private void AppendInline(XElement paragraph, string text)
         {
             var offset = 0;
             foreach (Match match in Inline.Matches(text))
             {
                 if (match.Index > offset)
-                    paragraph.Append(TextRun(text.Substring(offset, match.Index - offset)));
+                    paragraph.Add(TextRun(text.Substring(offset, match.Index - offset)));
 
-                paragraph.Append(FormatInline(match));
+                paragraph.Add(FormatInline(match));
                 offset = match.Index + match.Length;
             }
             if (offset < text.Length)
-                paragraph.Append(TextRun(text.Substring(offset)));
+                paragraph.Add(TextRun(text.Substring(offset)));
         }
 
-        private OpenXmlElement FormatInline(Match match)
+        private XElement FormatInline(Match match)
         {
             if (match.Groups["bold"].Success)
-                return TextRun(match.Groups["bold"].Value, new Bold());
+                return TextRun(match.Groups["bold"].Value, new XElement(W + "b"));
             if (match.Groups["italic"].Success)
-                return TextRun(match.Groups["italic"].Value, new Italic());
+                return TextRun(match.Groups["italic"].Value, new XElement(W + "i"));
 
             if (!Uri.TryCreate(match.Groups["url"].Value, UriKind.Absolute, out var uri) ||
                 (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
                 return TextRun(match.Value);
 
-            var link = part.AddHyperlinkRelationship(uri, true);
-            var label = TextRun(match.Groups["label"].Value, new Color { Val = "0563C1" },
-                new Underline { Val = UnderlineValues.Single });
-            return new Hyperlink(label) { Id = link.Id };
+            var id = package.AddHyperlink(part, uri.AbsoluteUri);
+            var label = TextRun(match.Groups["label"].Value, Property("color", "0563C1"), Property("u", "single"));
+            return new XElement(W + "hyperlink", new XAttribute(part.OfficeRelationshipNamespace + "id", id), label);
         }
 
-        private static Run TextRun(string text, params OpenXmlElement[] formatting)
+        private static XElement TextRun(string text, params XElement[] formatting)
         {
-            return new Run(new RunProperties(formatting), new Text(text) { Space = SpaceProcessingModeValues.Preserve });
+            return new XElement(W + "r", new XElement(W + "rPr", formatting),
+                new XElement(W + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), text));
         }
     }
 }

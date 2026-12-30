@@ -1,8 +1,25 @@
-using System.ComponentModel;
-using MiniExcelLib.Core.Enums;
-using MiniExcelLib.Core.Exceptions;
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
 
-namespace MiniExcelLib.Core.Reflection;
+using System.ComponentModel;
+using Apache.Luovell.Core.Enums;
+using Apache.Luovell.Core.Exceptions;
+
+namespace Apache.Luovell.Core.Reflection;
 
 public static partial class MiniExcelMapper
 {
@@ -277,9 +294,13 @@ public static partial class MiniExcelMapper
             
             else if (map.ExcludeNullableType.IsEnum)
             {
-                var fieldInfo = map.ExcludeNullableType.GetFields().FirstOrDefault(e => e.GetCustomAttribute<DescriptionAttribute>(false)?.Description == itemValue?.ToString());
-                var value = fieldInfo?.Name ?? itemValue?.ToString() ?? "";
-                newValue = Enum.Parse(map.ExcludeNullableType, value, true);
+                var text = itemValue?.ToString() ?? "";
+                var fields = map.ExcludeNullableType.GetFields(BindingFlags.Public | BindingFlags.Static);
+                var field = fields.FirstOrDefault(f => f.GetCustomAttribute<DescriptionAttribute>(false)?.Description == text)
+                    ?? fields.FirstOrDefault(f => f.Name == text);
+
+                // Parsing an exact match again with ignoreCase can select a different member.
+                newValue = field?.GetValue(null) ?? Enum.Parse(map.ExcludeNullableType, text, true);
             }
 
             else if (map.ExcludeNullableType == typeof(Uri))
