@@ -2075,7 +2075,7 @@ internal static class ExcelReader
                     // Priority: row default > column default.
                     if (rowDefaultFill != null)
                         fillColor = rowDefaultFill;
-                    else if (colDefaultFill.TryGetValue(colIndex, out var colFill))
+                    else if (colDefaultFill.TryGetValue(colIndex + 1, out var colFill))
                         fillColor = colFill;
                 }
 
