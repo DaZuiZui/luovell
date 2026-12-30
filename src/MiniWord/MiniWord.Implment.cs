@@ -431,7 +431,7 @@ namespace Apache.Luovell
             Dictionary<string, object> tags)
         {
             foreach (var paragraph in xmlElement
-                         .Descendants(part.WordNamespace + "p")
+                         .DescendantsAndSelf(part.WordNamespace + "p")
                          .ToArray())
             {
                 ReplaceTextParagraph(paragraph, package, part, tags);
@@ -680,7 +680,7 @@ namespace Apache.Luovell
                             }
                             else if (element.Name == part.WordNamespace + "p")
                             {
-                                ReplaceTextParagraph(element, package, part, values);
+                                ReplaceText(element, package, part, values);
                             }
                         }
 

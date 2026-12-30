@@ -19,6 +19,7 @@ using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
 using Xunit;
+using Vml = DocumentFormat.OpenXml.Vml;
 
 namespace Apache.Luovell.Tests.Word;
 
@@ -83,6 +84,28 @@ public class MiniWordPlaceholderTests
         Assert.Collection(paragraphs,
             first => Assert.Equal("Example {{", first.InnerText),
             second => Assert.Equal("Next Ada", second.InnerText));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Ada")]
+    public void SaveAsByTemplate_UsesCurrentForeachItemInTextBox(string rootName)
+    {
+        var items = new[] { new { name = "N1" }, new { name = "N2" } };
+        object values = rootName == null ? new { items } : new { items, name = rootName };
+        var paragraph = WordTemplate.Paragraph("Item {{name}}");
+        var textBox = new Vml.TextBox(new TextBoxContent(WordTemplate.Paragraph("Box: {{name}}")));
+        paragraph.Append(new Run(new Picture(new Vml.Shape(textBox))));
+
+        var paragraphs = RenderParagraphs(values,
+            WordTemplate.Paragraph("@foreach {{items}}"),
+            paragraph,
+            WordTemplate.Paragraph("@endforeach"));
+
+        Assert.Equal(new[] { "Item N1", "Item N2" },
+            paragraphs.Select(p => p.Elements<Run>().First().InnerText));
+        Assert.Equal(new[] { "Box: N1", "Box: N2" },
+            paragraphs.Select(p => Assert.Single(p.Descendants<TextBoxContent>()).InnerText));
     }
 
     [Fact]
