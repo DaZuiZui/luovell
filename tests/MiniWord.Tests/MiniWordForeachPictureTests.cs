@@ -73,6 +73,55 @@ public class MiniWordForeachPictureTests
         Assert.Empty(row.Descendants<Drawing>());
     }
 
+    [Fact]
+    public void PicturePlaceholderInNestedTextStaysLiteral()
+    {
+        const string literal = "{{HPImages.Images.Private}}";
+        var item = Item(literal);
+        item.Value["Private"] = new MiniWordPicture(PathHelper.GetFile("DemoLogo.png"), 180, 180);
+
+        using var output = Render(Row("A", item));
+        using var document = WordprocessingDocument.Open(output, false);
+        var part = document.MainDocumentPart!;
+        Assert.Empty(part.ImageParts);
+        Assert.Empty(part.Document.Descendants<Drawing>());
+        Assert.Equal(literal, part.Document.Descendants<TableCell>().Last().InnerText);
+    }
+
+    [Fact]
+    public void NestedPicturesRespectConditionalVisibility()
+    {
+        var hidden = Item(new MiniWordPicture(PathHelper.GetFile("DemoLogo.png"), 180, 180));
+        hidden.Value["Show"] = false;
+        var bytes = File.ReadAllBytes(PathHelper.GetFile("TestBasicImage.png"));
+        var visible = Item(new MiniWordPicture(bytes, Extension.Png));
+        visible.Value["Show"] = true;
+
+        using var output = Render(
+            "{{if({{HPImages.Images.Show}},==,true)if{{HPImages.Images.Image}}endif}}",
+            Row("A", hidden, visible));
+        using var document = WordprocessingDocument.Open(output, false);
+        var part = document.MainDocumentPart!;
+        var cell = part.Document.Descendants<TableCell>().Last();
+        Assert.Empty(cell.InnerText);
+        Assert.Single(part.ImageParts);
+        Assert.Equal(bytes, ImageBytes(part, Assert.Single(cell.Descendants<Drawing>())));
+    }
+
+    [Fact]
+    public void OnlyTheTemplateCanRequestAPictureBesideLiteralText()
+    {
+        const string literal = "{{HPImages.Images.Photo}}";
+        var item = Item(literal);
+        item.Value["Photo"] = new MiniWordPicture(PathHelper.GetFile("DemoLogo.png"), 180, 180);
+
+        using var output = Render("{{HPImages.Images.Image}} " + literal, Row("A", item));
+        using var document = WordprocessingDocument.Open(output, false);
+        var cell = document.MainDocumentPart!.Document.Descendants<TableCell>().Last();
+        Assert.Equal(literal + " ", cell.InnerText);
+        Assert.Single(cell.Descendants<Drawing>());
+    }
+
     private static byte[] ImageBytes(MainDocumentPart part, Drawing drawing)
     {
         var id = Assert.Single(drawing.Descendants<Blip>()).Embed!.Value!;
@@ -94,11 +143,14 @@ public class MiniWordForeachPictureTests
         ["Images"] = items.ToList()
     };
 
-    private static MemoryStream Render(params Dictionary<string, object>[] rows)
+    private static MemoryStream Render(params Dictionary<string, object>[] rows) =>
+        Render("{{HPImages.Images.Image}}", rows);
+
+    private static MemoryStream Render(string content, params Dictionary<string, object>[] rows)
     {
         static TableCell Cell(string text) => new(WordTemplate.Paragraph(text));
 
-        var row = new TableRow(Cell("{{HPImages.Name}}"), Cell("{{foreach{{HPImages.Images.Image}}endforeach}}"));
+        var row = new TableRow(Cell("{{HPImages.Name}}"), Cell("{{foreach" + content + "endforeach}}"));
         var template = WordTemplate.Create(new Table(row));
         var output = new MemoryStream();
         MiniWord.SaveAsByTemplate(output, template, new Dictionary<string, object> { ["HPImages"] = rows });

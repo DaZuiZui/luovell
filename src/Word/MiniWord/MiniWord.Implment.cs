@@ -443,6 +443,13 @@ namespace Apache.Luovell
                 var texts = run.Elements(wordNamespace + "t").ToArray();
                 foreach (var text in texts)
                 {
+                    // The document pass revisits rows that have already rendered their nested lists.
+                    if (text.Annotation<LiteralForeachText>() != null)
+                    {
+                        AddLineBreaks(text);
+                        continue;
+                    }
+
                     foreach (var tag in tags)
                     {
                         var fullMatch = text.Value.Contains("{{" + tag.Key + "}}");
@@ -558,6 +565,8 @@ namespace Apache.Luovell
             }
         }
 
+        private sealed class LiteralForeachText { }
+
         private static void ReplaceForeachItems(
             MiniWordPackage package,
             MiniWordPart part,
@@ -573,59 +582,73 @@ namespace Apache.Luovell
 
             foreach (var item in items)
             {
-                var content = template;
-                foreach (var field in item.Value)
-                {
-                    if (!(field.Value is MiniWordPicture))
-                    {
-                        content = content.Replace(
-                            "{{" + key + "." + field.Key + "}}",
-                            field.Value?.ToString());
-                    }
-                }
+                object ResolveField(Match match) =>
+                    item.Value.TryGetValue(match.Groups[1].Value, out var value) ? value : match.Value;
 
-                content = EvaluateIfStatement(content);
-                if (content.Length == 0)
-                {
-                    continue;
-                }
-
+                // Resolve only the condition before matching fields, so data cannot introduce pictures.
+                var content = EvaluateIfStatement(template, expression =>
+                    placeholder.Replace(expression, match => ResolveField(match)?.ToString() ?? string.Empty));
+                var itemStart = pendingText.Length;
                 pendingText.Append(separator);
-                separator = item.Separator;
-
-                // Resolve pictures in template order after removing hidden content.
+                var textStart = pendingText.Length;
+                var emitted = false;
                 var offset = 0;
                 foreach (Match match in placeholder.Matches(content))
                 {
-                    if (!item.Value.TryGetValue(match.Groups[1].Value, out var value) ||
-                        !(value is MiniWordPicture picture))
+                    pendingText.Append(content, offset, match.Index - offset);
+                    var field = ResolveField(match);
+                    if (field is MiniWordPicture picture)
                     {
-                        continue;
+                        FlushText();
+                        AddPicture(package, part, run, picture);
+                        emitted = true;
+                    }
+                    else if (field is string literal && literal.Contains("{{"))
+                    {
+                        FlushText();
+                        pendingText.Append(literal);
+                        FlushText(isLiteral: true);
+                        emitted = true;
+                    }
+                    else
+                    {
+                        pendingText.Append(field);
                     }
 
-                    pendingText.Append(content, offset, match.Index - offset);
-                    FlushText();
-                    AddPicture(package, part, run, picture);
                     offset = match.Index + match.Length;
                 }
 
                 pendingText.Append(content, offset, content.Length - offset);
+                if (emitted || pendingText.Length > textStart)
+                {
+                    separator = item.Separator;
+                }
+                else
+                {
+                    pendingText.Length = itemStart;
+                }
             }
 
             FlushText();
             text.Remove();
 
-            void FlushText()
+            void FlushText(bool isLiteral = false)
             {
                 if (pendingText.Length == 0)
                 {
                     return;
                 }
 
-                run.Add(new XElement(
+                var rendered = new XElement(
                     part.WordNamespace + "t",
                     new XAttribute(XNamespace.Xml + "space", "preserve"),
-                    pendingText.ToString()));
+                    pendingText.ToString());
+                if (isLiteral)
+                {
+                    rendered.AddAnnotation(new LiteralForeachText());
+                }
+
+                run.Add(rendered);
                 pendingText.Clear();
             }
         }
@@ -811,7 +834,7 @@ namespace Apache.Luovell
             ReplaceIfStatements(xmlElement, xmlElement.Descendants().ToList(), tags);
         }
 
-        private static string EvaluateIfStatement(string text)
+        private static string EvaluateIfStatement(string text, Func<string, string> resolveOperand = null)
         {
             const string start = "{{if(";
             const string end = ")if";
@@ -825,7 +848,10 @@ namespace Apache.Luovell
                         startIndex + start.Length,
                         expressionEnd - startIndex - start.Length)
                     .Split(',');
-                var result = EvaluateStatement(statement[0], statement[1], statement[2]);
+                var result = EvaluateStatement(
+                    resolveOperand?.Invoke(statement[0]) ?? statement[0],
+                    statement[1],
+                    resolveOperand?.Invoke(statement[2]) ?? statement[2]);
 
                 if (result)
                 {
