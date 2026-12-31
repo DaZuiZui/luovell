@@ -30,11 +30,29 @@ public class MiniWordPictureTests
     private static readonly string PngPath = PathHelper.GetFile("demo01.png");
 
     [Fact]
-    public void OmittedDimensionsUseOriginalPixelsForPathsAndBytes()
+    public void OmittedDimensionsKeepSmallPicturesAtOriginalSizeForPathsAndBytes()
     {
         AssertSize(Assert.Single(Render(new MiniWordPicture(PngPath))), 280, 186);
         var bytes = File.ReadAllBytes(PngPath);
         AssertSize(Assert.Single(Render(new MiniWordPicture(bytes, Extension.Png))), 280, 186);
+    }
+
+    [Fact]
+    public void LargePicturesScaleToTheDefaultWidthOnlyWhenBothDimensionsAreAutomatic()
+    {
+        // JPEG frame header for a 4000 x 3000 photo.
+        byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xC0, 0, 11, 8, 0x0B, 0xB8, 0x0F, 0xA0, 1, 1, 0x11, 0];
+        var pictures = new[]
+        {
+            new MiniWordPicture(jpeg, Extension.Jpeg),
+            new MiniWordPicture(jpeg, Extension.Jpeg, width: 800),
+            new MiniWordPicture(jpeg, Extension.Jpeg, height: 600)
+        };
+
+        Assert.Collection(Render(pictures),
+            drawing => AssertSize(drawing, 400, 300),
+            drawing => AssertSize(drawing, 800, 600),
+            drawing => AssertSize(drawing, 800, 600));
     }
 
     [Fact]

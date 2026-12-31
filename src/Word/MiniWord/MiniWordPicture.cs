@@ -83,7 +83,7 @@ namespace Apache.Luovell
         internal void GetExtent(byte[] bytes, out long cx, out long cy)
         {
             const long emusPerPixel = 9525;
-            const long fallback = 400 * emusPerPixel;
+            const long defaultExtent = 400 * emusPerPixel;
             cx = checked(Width * emusPerPixel);
             cy = checked(Height * emusPerPixel);
             if (cx > 0 && cy > 0)
@@ -92,22 +92,20 @@ namespace Apache.Luovell
             var size = ImageSize.Read(bytes);
             if (!size.HasValue)
             {
-                if (cx <= 0) cx = fallback;
-                if (cy <= 0) cy = fallback;
+                if (cx <= 0) cx = defaultExtent;
+                if (cy <= 0) cy = defaultExtent;
                 return;
             }
 
             // Scale in drawing units so a fractional pixel is rounded only once.
             var image = size.Value;
+            if (cx <= 0 && cy <= 0)
+                cx = Math.Min(image.Width * emusPerPixel, defaultExtent);
+
             if (cx > 0)
                 cy = Scale(cx, image.Height, image.Width);
-            else if (cy > 0)
-                cx = Scale(cy, image.Width, image.Height);
             else
-            {
-                cx = image.Width * emusPerPixel;
-                cy = image.Height * emusPerPixel;
-            }
+                cx = Scale(cy, image.Width, image.Height);
         }
 
         private static long Scale(long extent, int numerator, int denominator)

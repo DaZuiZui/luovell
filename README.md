@@ -93,7 +93,11 @@ var lv = new Luovell();
 lv.SaveAsByTemplate("report.docx", "template.docx", values);
 ```
 
-MiniWord reads the original pixel dimensions when it inserts a PNG, JPEG, BMP, GIF, or TIFF. Set one dimension to preserve the aspect ratio, or set both to use an exact size in pixels. An omitted dimension or a value of `0` requests automatic sizing. If MiniWord cannot read the dimensions, it uses 400 pixels for each automatic side.
+MiniWord reads the pixel dimensions of PNG, JPEG, BMP, GIF, and TIFF images and ignores DPI. Omit a dimension or set it to `0` for automatic sizing. When both dimensions are automatic, MiniWord keeps the original size up to a width of 400 pixels and scales wider images proportionally. For example, a 4000 × 3000 photo becomes 400 × 300.
+
+Set one dimension to scale proportionally without the width limit, or set both to use an exact size in pixels.
+
+SVG, EMF, WMF, ICO, PCX, and images with unreadable dimensions default to 400 × 400 pixels. If you specify one dimension, the other defaults to 400 pixels.
 
 Recompile callers that used the previous optional arguments to enable automatic sizing. Previously compiled C# calls pass `400` for each omitted argument.
 
