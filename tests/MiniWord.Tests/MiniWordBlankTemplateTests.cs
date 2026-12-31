@@ -72,6 +72,36 @@ public class MiniWordBlankTemplateTests
     }
 
     [Fact]
+    public void DocumentWithAlternateBodiesKeepsBothBranches()
+    {
+        using var template = new MemoryStream();
+        using (var word = WordprocessingDocument.Create(template, WordprocessingDocumentType.Document))
+        {
+            var choice = new AlternateContentChoice(new Body(WordTemplate.Paragraph("Choice {{Name}}")))
+            {
+                Requires = "w14"
+            };
+            var fallback = new AlternateContentFallback(new Body(WordTemplate.Paragraph("Fallback {{Name}}")));
+            var document = new Document(new AlternateContent(choice, fallback));
+            document.AddNamespaceDeclaration("w14", "http://schemas.microsoft.com/office/word/2010/wordml");
+            word.AddMainDocumentPart().Document = document;
+            Assert.Empty(new OpenXmlValidator().Validate(word));
+        }
+
+        using var output = new MemoryStream();
+        MiniWord.SaveAsByTemplate(output, template.ToArray(), new { Name = "Ada" });
+
+        output.Position = 0;
+        using var result = WordprocessingDocument.Open(output, false);
+        Assert.Empty(new OpenXmlValidator().Validate(result));
+        var root = result.MainDocumentPart!.Document;
+        Assert.Null(root.Body);
+        var alternate = Assert.Single(root.Elements<AlternateContent>());
+        Assert.Equal("Choice Ada", Assert.Single(alternate.Elements<AlternateContentChoice>()).InnerText);
+        Assert.Equal("Fallback Ada", Assert.Single(alternate.Elements<AlternateContentFallback>()).InnerText);
+    }
+
+    [Fact]
     public void NonEmptyArchiveWithoutAMainPartIsRejected()
     {
         using var template = new MemoryStream();

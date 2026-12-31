@@ -36,6 +36,9 @@ namespace Apache.Luovell
         private static readonly XNamespace ContentTypesNamespace =
             "http://schemas.openxmlformats.org/package/2006/content-types";
 
+        private static readonly XNamespace MarkupCompatibilityNamespace =
+            "http://schemas.openxmlformats.org/markup-compatibility/2006";
+
         private readonly Dictionary<string, byte[]> _parts;
         private int _nextImageNumber;
 
@@ -131,7 +134,9 @@ namespace Apache.Luovell
             var main = GetPart(ResolveTarget(string.Empty, (string)relationship.Attribute("Target")));
             var word = main.WordNamespace;
             var root = main.Document.Root;
-            if (root.Name == word + "document" && root.Element(word + "body") == null)
+            if (root.Name == word + "document" &&
+                root.Element(word + "body") == null &&
+                !root.Elements(MarkupCompatibilityNamespace + "AlternateContent").Descendants(word + "body").Any())
             {
                 root.Add(new XElement(word + "body", new XElement(word + "p")));
             }
