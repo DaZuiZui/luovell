@@ -79,6 +79,53 @@ public class MiniWordForeachFormattingTests
     }
 
     [Fact]
+    public void SplitForeachResolvesGlobalPlaceholdersForEachItem()
+    {
+        var paragraph = new Paragraph(
+            new Run(new Text("{{foreach{{Prefix}} ")),
+            new Run(new RunProperties(new Bold()), new Text("{{Items.Name}}")),
+            new Run(new Text("endforeach}}")));
+        var data = new Dictionary<string, object>
+        {
+            ["Prefix"] = "Dr.",
+            ["Items"] = new List<MiniWordForeach>
+            {
+                new() { Value = new() { ["Name"] = "Ada" } },
+                new() { Value = new() { ["Name"] = "Lin" } }
+            }
+        };
+
+        var result = Render(paragraph, data);
+
+        Assert.Equal("Dr. AdaDr. Lin", result.InnerText);
+        var bold = result.Descendants<Run>().Where(r => r.RunProperties?.Bold != null);
+        Assert.Equal(["Ada", "Lin"], bold.Select(r => r.InnerText));
+    }
+
+    [Fact]
+    public void SplitForeachFormatsDatesLikeASingleRun()
+    {
+        var date = new DateTime(2025, 3, 14, 15, 9, 26);
+        var data = new Dictionary<string, object>
+        {
+            ["Items"] = new List<MiniWordForeach>
+            {
+                new() { Value = new() { ["Date"] = date } }
+            }
+        };
+        var single = WordTemplate.Paragraph("{{foreach{{Items.Date}}endforeach}}");
+        var split = new Paragraph(
+            new Run(new Text("{{foreach")),
+            new Run(new RunProperties(new Italic()), new Text("{{Items.Date}}")),
+            new Run(new Text("endforeach}}")));
+
+        var expected = Render(single, data).InnerText;
+
+        Assert.Equal(date.ToString(), expected);
+        Assert.Equal(expected, Render(split, data).InnerText);
+    }
+
+    [Fact]
     public void ForeachKeepsTheSeparatorBetweenVisibleItemsPlain()
     {
         var paragraph = new Paragraph(

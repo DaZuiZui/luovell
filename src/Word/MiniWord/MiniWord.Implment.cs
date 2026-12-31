@@ -471,7 +471,14 @@ namespace Apache.Luovell
                 string separator = null;
                 foreach (var item in items)
                 {
-                    var fields = item.Value.ToDictionary(pair => tag.Key + "." + pair.Key, pair => pair.Value);
+                    // Match single-run foreach conversion while keeping global tags available.
+                    var fields = new Dictionary<string, object>(tags);
+                    fields.Remove(tag.Key);
+                    foreach (var entry in item.Value)
+                    {
+                        fields[tag.Key + "." + entry.Key] = entry.Value?.ToString();
+                    }
+
                     var copy = RenderForeachItem(body, tokens, textAt, fields);
                     ReplaceTextParagraph(copy, package, part, fields);
                     if (GetInnerText(copy).Length == 0 && !copy.Descendants(word + "drawing").Any())
