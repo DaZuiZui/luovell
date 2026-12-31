@@ -50,9 +50,25 @@ public class MiniWordLeadingSpaceTests
         Assert.Equal(SpaceProcessingModeValues.Preserve, second.Space?.Value);
     }
 
-    private static Paragraph Render(string placeholder, object name)
+    [Theory]
+    [InlineData(" world")]
+    [InlineData("world ")]
+    public void PreservesBoundarySpacesInTheRunAfterASplitPlaceholder(string suffix)
     {
-        var template = WordTemplate.Create(new Paragraph(new Run(new Text(placeholder))));
+        var template = new Paragraph(new Run(new Text("{{na")), new Run(new Text("me}}" + suffix)));
+        var paragraph = Render(template, "hello");
+
+        Assert.Equal("hello" + suffix, paragraph.InnerText);
+        var tail = Assert.Single(paragraph.Descendants<Text>(), text => text.Text == suffix);
+        Assert.Equal(SpaceProcessingModeValues.Preserve, tail.Space?.Value);
+    }
+
+    private static Paragraph Render(string placeholder, object name) =>
+        Render(new Paragraph(new Run(new Text(placeholder))), name);
+
+    private static Paragraph Render(Paragraph paragraph, object name)
+    {
+        var template = WordTemplate.Create(paragraph);
         using var output = new MemoryStream();
         MiniWord.SaveAsByTemplate(output, template, new { name });
         output.Position = 0;
