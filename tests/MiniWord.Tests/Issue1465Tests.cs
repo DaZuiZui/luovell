@@ -67,6 +67,39 @@ public class Issue1465Tests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task StringCollection_ResolvesHyperlinkOnEachLine(bool linkFirst, bool useAsync)
+    {
+        var template = WordTemplate.Create(WordTemplate.Paragraph("{{Link}} {{Names}}"));
+        var link = new MiniWordHyperLink { Text = "Docs", Url = "https://example.org/docs" };
+        var names = new[] { "A", "B" };
+        var values = linkFirst
+            ? new Dictionary<string, object> { ["Link"] = link, ["Names"] = names }
+            : new Dictionary<string, object> { ["Names"] = names, ["Link"] = link };
+        var bytes = await WordTemplate.Render(template, values, useAsync);
+        using var output = new MemoryStream(bytes);
+        using var document = WordprocessingDocument.Open(output, false);
+        var part = document.MainDocumentPart!;
+        var paragraph = Assert.Single(part.Document.Body!.Elements<Paragraph>());
+        var content = paragraph.Descendants().Where(e => e is Text or Break)
+            .Select(e => e is Break ? "\n" : e.InnerText);
+        Assert.Equal("Docs A\nDocs B", string.Concat(content));
+        Assert.Single(paragraph.Descendants<Break>());
+        var hyperlinks = paragraph.Elements<Hyperlink>().ToArray();
+        Assert.Equal(new[] { "Docs", "Docs" }, hyperlinks.Select(h => h.InnerText));
+        Assert.All(hyperlinks, hyperlink =>
+        {
+            var relationship = Assert.Single(part.HyperlinkRelationships, r => r.Id == hyperlink.Id!.Value);
+            Assert.True(relationship.IsExternal);
+            Assert.Equal(new Uri(link.Url), relationship.Uri);
+        });
+        Assert.Empty(new OpenXmlValidator().Validate(document).Select(e => e.Description));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task HyperlinkCollection_WritesLinksInOrderWithSeparateBreaks(bool useAsync)

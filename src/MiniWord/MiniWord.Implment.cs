@@ -443,6 +443,9 @@ namespace Apache.Luovell
                 foreach (var text in texts)
                 {
                     Dictionary<string, MiniWordHyperLink[]> hyperlinks = null;
+                    IEnumerable<string> collectionItems = null;
+                    string collectionKey = null;
+
                     foreach (var tag in tags)
                     {
                         var fullMatch = text.Value.Contains("{{" + tag.Key + "}}");
@@ -475,6 +478,19 @@ namespace Apache.Luovell
                             continue;
                         }
 
+                        // Keep scanning for hyperlinks before expanding the collection into separate lines.
+                        if (collectionItems != null)
+                        {
+                            continue;
+                        }
+
+                        if (value is IEnumerable<string> items)
+                        {
+                            collectionItems = items;
+                            collectionKey = key;
+                            continue;
+                        }
+
                         ReplaceValue(text.Parent, text, key, value, package, part);
                         if (text.Parent == null)
                         {
@@ -482,7 +498,11 @@ namespace Apache.Luovell
                         }
                     }
 
-                    if (text.Parent != null)
+                    if (collectionItems != null)
+                    {
+                        ReplaceStringCollection(text, collectionKey, collectionItems, package, part, hyperlinks);
+                    }
+                    else if (text.Parent != null)
                     {
                         text.Value = EvaluateIfStatement(text.Value);
                         if (hyperlinks != null)
@@ -495,6 +515,37 @@ namespace Apache.Luovell
             }
         }
 
+        private static void ReplaceStringCollection(
+            XElement text,
+            string key,
+            IEnumerable<string> collectionItems,
+            MiniWordPackage package,
+            MiniWordPart part,
+            Dictionary<string, MiniWordHyperLink[]> hyperlinks)
+        {
+            var placeholder = "{{" + key + "}}";
+            var first = true;
+            foreach (var item in collectionItems)
+            {
+                if (!first)
+                {
+                    text.AddBeforeSelf(new XElement(part.WordNamespace + "br"));
+                }
+
+                var clone = new XElement(text);
+                clone.Value = EvaluateIfStatement(text.Value.Replace(placeholder, item));
+                text.AddBeforeSelf(clone);
+                if (hyperlinks != null)
+                {
+                    ReplaceHyperlinks(package, part, clone, hyperlinks);
+                    AddLineBreaks(clone);
+                }
+                first = false;
+            }
+
+            text.Remove();
+        }
+
         private static void ReplaceValue(
             XElement run,
             XElement text,
@@ -504,28 +555,7 @@ namespace Apache.Luovell
             MiniWordPart part)
         {
             var placeholder = "{{" + key + "}}";
-            var strings = value as IEnumerable<string>;
-
-            if (strings != null && !(value is string))
-            {
-                var first = true;
-                foreach (var item in strings)
-                {
-                    if (!first)
-                    {
-                        text.AddBeforeSelf(new XElement(part.WordNamespace + "br"));
-                    }
-
-                    var clone = new XElement(text);
-                    clone.Value = EvaluateIfStatement(
-                        text.Value.Replace(placeholder, item));
-                    text.AddBeforeSelf(clone);
-                    first = false;
-                }
-
-                text.Remove();
-            }
-            else if (value is List<MiniWordForeach> foreachValues)
+            if (value is List<MiniWordForeach> foreachValues)
             {
                 var generated = new XElement(part.WordNamespace + "t");
                 text.Value = text.Value
