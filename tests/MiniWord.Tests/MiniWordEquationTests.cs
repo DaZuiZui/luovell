@@ -38,6 +38,31 @@ public class MiniWordEquationTests
     }
 
     [Fact]
+    public void RepeatsTableRowsWhenOnlyTheEquationContainsAPlaceholder()
+    {
+        var equation = new M.OfficeMath(
+            new M.Run(new M.Text("{{Items.")),
+            new M.Run(new M.Text("Value}}")));
+
+        var rows = FillTable(equation);
+
+        Assert.Equal(["1", "2"], rows.Select(row => Assert.Single(row.Descendants<M.OfficeMath>()).InnerText));
+    }
+
+    [Fact]
+    public void DoesNotRepeatRowsForTextSplitAcrossFractionParts()
+    {
+        var fraction = new M.Fraction(
+            new M.Numerator(new M.Run(new M.Text("{{Items."))),
+            new M.Denominator(new M.Run(new M.Text("Value}}"))));
+
+        var row = Assert.Single(FillTable(new M.OfficeMath(fraction)));
+
+        Assert.Equal("{{Items.", Assert.Single(row.Descendants<M.Numerator>()).InnerText);
+        Assert.Equal("Value}}", Assert.Single(row.Descendants<M.Denominator>()).InnerText);
+    }
+
+    [Fact]
     public void PreservesFractionAndRunFormattingWhenPlaceholderSpansRuns()
     {
         var fraction = new M.Fraction(
@@ -83,6 +108,17 @@ public class MiniWordEquationTests
 
         Assert.Equal("{{Val", Assert.Single(result.Descendants<M.Numerator>()).InnerText);
         Assert.Equal("ue}}+{{Unknown}}", Assert.Single(result.Descendants<M.Denominator>()).InnerText);
+    }
+
+    private static W.TableRow[] FillTable(M.OfficeMath equation)
+    {
+        var row = new W.TableRow(new W.TableCell(new W.Paragraph(equation)));
+        var template = WordTemplate.Create(new W.Table(row));
+        using var output = new MemoryStream();
+        MiniWord.SaveAsByTemplate(output, template, new { Items = new[] { new { Value = 1 }, new { Value = 2 } } });
+        output.Position = 0;
+        using var filled = WordprocessingDocument.Open(output, false);
+        return filled.MainDocumentPart!.Document.Descendants<W.TableRow>().ToArray();
     }
 
     private static W.Paragraph Fill(W.Paragraph paragraph, object data)

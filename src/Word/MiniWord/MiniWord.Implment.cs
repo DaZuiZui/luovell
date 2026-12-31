@@ -23,6 +23,7 @@ namespace Apache.Luovell
     using System.Collections.Generic;
     using System.IO;
     using System.Linq;
+    using System.Text;
     using System.Text.RegularExpressions;
     using System.Threading;
     using System.Threading.Tasks;
@@ -79,7 +80,7 @@ namespace Apache.Luovell
             ReplaceForeachStatements(xmlElement, package, part, tags);
 
             var tables = xmlElement.Descendants(part.WordNamespace + "tbl")
-                .Where(x => GetInnerText(x).Contains("{{"))
+                .Where(x => GetInnerText(x).Contains("{{") || x.Descendants(part.MathNamespace + "t").Any())
                 .ToArray();
 
             foreach (var table in tables)
@@ -101,7 +102,7 @@ namespace Apache.Luovell
 
             foreach (var row in rows)
             {
-                var innerText = GetInnerText(row)
+                var innerText = GetTableRowText(row, part.MathNamespace)
                     .Replace("{{foreach", "")
                     .Replace("endforeach}}", "")
                     .Replace("{{if(", "")
@@ -483,7 +484,10 @@ namespace Apache.Luovell
                 }
             }
 
-            ReplaceEquationText(paragraph, part.MathNamespace, tags);
+            foreach (var texts in GetEquationTextGroups(paragraph, part.MathNamespace))
+            {
+                ReplaceMathPlaceholders(texts, tags);
+            }
         }
 
         private static string FormatTextValue(object value)
@@ -493,14 +497,27 @@ namespace Apache.Luovell
                 : value?.ToString() ?? string.Empty;
         }
 
-        private static void ReplaceEquationText(
-            XElement paragraph,
-            XNamespace mathNamespace,
-            Dictionary<string, object> tags)
+        private static string GetTableRowText(XElement row, XNamespace mathNamespace)
+        {
+            var content = new StringBuilder(GetInnerText(row));
+            foreach (var texts in GetEquationTextGroups(row, mathNamespace))
+            {
+                // A row placeholder cannot span separate equation parts.
+                content.Append('\n');
+                foreach (var text in texts)
+                {
+                    content.Append(text.Value);
+                }
+            }
+
+            return content.ToString();
+        }
+
+        private static IEnumerable<List<XElement>> GetEquationTextGroups(XElement element, XNamespace mathNamespace)
         {
             var runName = mathNamespace + "r";
             var texts = new List<XElement>();
-            foreach (var run in paragraph.Descendants(runName))
+            foreach (var run in element.Descendants(runName))
             {
                 texts.AddRange(run.Elements(mathNamespace + "t"));
 
@@ -510,8 +527,8 @@ namespace Apache.Luovell
                     continue;
                 }
 
-                ReplaceMathPlaceholders(texts, tags);
-                texts.Clear();
+                yield return texts;
+                texts = new List<XElement>();
             }
         }
 
