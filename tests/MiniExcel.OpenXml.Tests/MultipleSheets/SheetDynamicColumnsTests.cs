@@ -100,6 +100,61 @@ public class SheetDynamicColumnsTests
     }
 
     [Fact]
+    public void ExportMovesTableAndReaderValuesWithTheirIndexedHeaders()
+    {
+        using var table = new DataTable();
+        table.Columns.Add("Id", typeof(int));
+        table.Columns.Add("Name");
+        table.Columns.Add("City");
+        table.Rows.Add(7, "Ada", "London");
+        using var reader = table.CreateDataReader();
+        var sheets = new Dictionary<string, object> { ["table"] = table, ["reader"] = reader };
+        var configuration = new OpenXmlConfiguration
+        {
+            DynamicColumns = [new DynamicExcelColumn("Id") { Index = 1 }]
+        };
+
+        using var stream = new MemoryStream();
+        MiniExcelV2.Exporters.GetOpenXmlExporter().Export(stream, sheets, configuration: configuration);
+
+        using var workbook = new XLWorkbook(stream);
+        foreach (var name in sheets.Keys)
+        {
+            var sheet = workbook.Worksheet(name);
+            Assert.Equal("Name", sheet.Cell("A1").GetString());
+            Assert.Equal("Ada", sheet.Cell("A2").GetString());
+            Assert.Equal("Id", sheet.Cell("B1").GetString());
+            Assert.Equal(7, sheet.Cell("B2").GetDouble());
+            Assert.Equal("City", sheet.Cell("C1").GetString());
+            Assert.Equal("London", sheet.Cell("C2").GetString());
+        }
+    }
+
+    [Fact]
+    public void ExportPreservesDistinctValuesForDuplicateReaderColumnNames()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        using var reader = connection.ExecuteReader("SELECT 1 AS a, 2 AS a, 3 AS b");
+        var configuration = new OpenXmlConfiguration
+        {
+            DynamicColumnFirst = true,
+            DynamicColumns = [new DynamicExcelColumn("a"), new DynamicExcelColumn("b")]
+        };
+
+        using var stream = new MemoryStream();
+        MiniExcelV2.Exporters.GetOpenXmlExporter().Export(stream, reader, configuration: configuration);
+
+        using var workbook = new XLWorkbook(stream);
+        var sheet = workbook.Worksheet(1);
+        Assert.Equal("a", sheet.Cell("A1").GetString());
+        Assert.Equal("a", sheet.Cell("B1").GetString());
+        Assert.Equal("b", sheet.Cell("C1").GetString());
+        Assert.Equal(1, sheet.Cell("A2").GetDouble());
+        Assert.Equal(2, sheet.Cell("B2").GetDouble());
+        Assert.Equal(3, sheet.Cell("C2").GetDouble());
+    }
+
+    [Fact]
     public async Task SaveAsAsyncFiltersAndReordersReaderColumnsPerSheet()
     {
         using var table = new DataTable();
@@ -109,7 +164,8 @@ public class SheetDynamicColumnsTests
         table.Rows.Add(7, "Ada", "London");
         using var people = table.CreateDataReader();
         using var cities = table.CreateDataReader();
-        var sheets = new Dictionary<string, object> { ["people"] = people, ["cities"] = cities };
+        using var empty = table.CreateDataReader();
+        var sheets = new Dictionary<string, object> { ["people"] = people, ["empty"] = empty, ["cities"] = cities };
         var configuration = new MiniExcelLibs.OpenXml.OpenXmlConfiguration
         {
             DynamicColumnFirst = true,
@@ -123,7 +179,8 @@ public class SheetDynamicColumnsTests
                         new DynamicExcelColumn("Name") { Name = "Contact", Index = 0, Width = 24 },
                         new DynamicExcelColumn("Id") { Index = 1 }
                     ]
-                }
+                },
+                new DynamicExcelSheetAttribute("empty") { DynamicColumns = [] }
             ]
         };
 
@@ -137,6 +194,7 @@ public class SheetDynamicColumnsTests
         Assert.Equal(24, contacts.Column(1).Width, 2);
         Assert.Equal(7, contacts.Cell("B2").GetDouble());
         Assert.Equal(2, contacts.ColumnsUsed().Count());
+        Assert.Empty(workbook.Worksheet("empty").CellsUsed());
         Assert.Equal("Location", workbook.Worksheet("cities").Cell("A1").GetString());
         Assert.Equal("London", workbook.Worksheet("cities").Cell("A2").GetString());
         Assert.Single(workbook.Worksheet("cities").ColumnsUsed());

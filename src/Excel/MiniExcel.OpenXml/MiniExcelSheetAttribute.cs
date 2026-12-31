@@ -30,7 +30,9 @@ public class DynamicExcelSheetAttribute(string key) : MiniExcelSheetAttribute
 
     /// <summary>
     /// Column mappings for this sheet during export. A null value inherits the workbook's
-    /// <see cref="MiniExcelBaseConfiguration.DynamicColumns" />. An empty array uses default mappings.
+    /// <see cref="MiniExcelBaseConfiguration.DynamicColumns" />. An empty array restores the default mappings.
+    /// For an <see cref="IDataReader" /> with <see cref="MiniExcelBaseConfiguration.DynamicColumnFirst" />
+    /// set to <see langword="true" />, an empty array exports no columns.
     /// </summary>
     public DynamicExcelColumn[]? DynamicColumns { get; set; }
 }
