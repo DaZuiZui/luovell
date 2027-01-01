@@ -54,7 +54,7 @@ For existing applications only, the former `MiniExcel`, `MiniWord`, and `MiniPdf
 
 ## Word module
 
-### 1. Fill a DOCX template
+### Fill a DOCX template
 
 Put placeholders such as `{{title}}` in a DOCX template, then pass values with matching keys. The template controls the formatting of the generated document.
 
@@ -73,7 +73,37 @@ lv.SaveAsByTemplate("report.docx", "template.docx", values);
 
 The [full Word module guide](https://github.com/mini-software/MiniWord/blob/main/README.md) covers template tags for images, hyperlinks, and repeating data, as well as file and stream inputs and outputs.
 
-### 2. Create a DOCX from Markdown
+### Size pictures in a Word template
+
+Put `{{logo}}`, `{{photo}}`, `{{signature}}`, and `{{badge}}` in the template. `MiniWordPicture` accepts a file path or an image byte array with its format.
+
+```csharp
+using System.Collections.Generic;
+using System.IO;
+using Apache.Luovell;
+using Apache.Luovell.Common.Enums;
+
+var photo = File.ReadAllBytes("photo.jpg");
+var values = new Dictionary<string, object>
+{
+    ["logo"] = new MiniWordPicture("logo.png"),
+    ["photo"] = new MiniWordPicture(photo, Extension.Jpeg, width: 240),
+    ["signature"] = new MiniWordPicture("signature.png", height: 48),
+    ["badge"] = new MiniWordPicture("badge.png", width: 80, height: 80)
+};
+var lv = new Luovell();
+lv.SaveAsByTemplate("report.docx", "template.docx", values);
+```
+
+MiniWord reads the pixel dimensions of PNG, JPEG, BMP, GIF, and TIFF images and ignores DPI. Omit a dimension or set it to `0` for automatic sizing. When both dimensions are automatic, MiniWord keeps the original size up to a width of 400 pixels and scales wider images proportionally. For example, a 4000 × 3000 photo becomes 400 × 300.
+
+Set one dimension to scale proportionally without the width limit, or set both to use an exact size in pixels.
+
+SVG, EMF, WMF, ICO, PCX, and images with unreadable dimensions default to 400 × 400 pixels. If you specify one dimension, the other defaults to 400 pixels.
+
+Recompile callers that used the previous optional arguments to enable automatic sizing. Previously compiled C# calls pass `400` for each omitted argument.
+
+### Create a DOCX from Markdown
 
 Pass Markdown text directly to `MiniWord.SaveAsByMarkdown`. The output can be a file path or a writable stream. MiniWord leaves the stream open.
 
@@ -622,6 +652,8 @@ var reader = connection.ExecuteReader("SELECT 'MiniExcel' AS Column1, 1 as Colum
 
 lv.SaveAs("Demo.xlsx", reader);
 ```
+
+By default, the export includes all reader columns. Set `UseOnlyDynamicColumns = true` to export only columns whose names match a key in `DynamicColumns`. Matching is case-insensitive.
 
 #### 4. Datatable
 
