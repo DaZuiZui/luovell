@@ -238,13 +238,17 @@ public class MiniExcelOpenXmlImporterAsyncTests
     [Theory]
     [InlineData("[>=2]0.00\" days\";[h]:mm")]
     [InlineData("[>=2]General;[h]:mm")]
+    [InlineData("[>=2]0.00;[h]:mm;@")]
+    [InlineData("[>=2]0.00;[h]:mm;[Blue]@")]
+    [InlineData("[>=2]0.00;[<1]0.00;[h]:mm;@")]
     public async Task QueryUsesTheMatchingConditionForElapsedTime(string format)
     {
         var elapsed = new TimeSpan(30, 15, 0);
         var rows = new[]
         {
             new { Total = new OpenXmlCellValue(elapsed) { NumberFormat = format } },
-            new { Total = new OpenXmlCellValue(2d) { NumberFormat = format } }
+            new { Total = new OpenXmlCellValue(2d) { NumberFormat = format } },
+            new { Total = new OpenXmlCellValue(3d) { NumberFormat = format } }
         };
         using var stream = new MemoryStream();
         await _excelExporter.ExportAsync(stream, rows);
@@ -253,6 +257,7 @@ public class MiniExcelOpenXmlImporterAsyncTests
         var values = _excelImporter.Query(stream, hasHeaderRow: true).ToList();
         Assert.Equal(elapsed, (object)values[0].Total);
         Assert.Equal(2d, (object)values[1].Total);
+        Assert.Equal(3d, (object)values[2].Total);
     }
 
     [Fact]
@@ -284,6 +289,7 @@ public class MiniExcelOpenXmlImporterAsyncTests
     [InlineData("yyyy-mm-dd;;[s]", 0)]
     [InlineData("[>=2]0.00;[>=1][h]:mm;0.00", 1.25)]
     [InlineData("[h]:mm;0.00", 0)]
+    [InlineData("[h]:mm;@", -1.25)]
     public async Task QueryMapsTheActiveElapsedTimeSectionToTimeSpan(string format, double days)
     {
         var cell = new OpenXmlCellValue(days) { NumberFormat = format };
@@ -293,6 +299,23 @@ public class MiniExcelOpenXmlImporterAsyncTests
 
         var row = await _excelImporter.QueryAsync<ElapsedTimeRow>(stream).SingleAsync();
         Assert.Equal(TimeSpan.FromDays(days), row.Total);
+    }
+
+    [Theory]
+    [InlineData("[h]:mm;0.00;@", true)]
+    [InlineData("[h]:mm;0.00;", false)]
+    [InlineData("[h]:mm;0.00;\"@\"", false)]
+    [InlineData("[h]:mm;0.00;\\@", false)]
+    public async Task QueryDistinguishesTextPlaceholdersFromZeroSections(string format, bool expectDuration)
+    {
+        var cell = new OpenXmlCellValue(0d) { NumberFormat = format };
+        using var stream = new MemoryStream();
+        await _excelExporter.ExportAsync(stream, new[] { new { Total = cell } });
+        stream.Position = 0;
+
+        var row = _excelImporter.Query(stream, hasHeaderRow: true).Single();
+        object expected = expectDuration ? TimeSpan.Zero : 0d;
+        Assert.Equal(expected, (object)row.Total);
     }
 
     private class ElapsedTimeRow

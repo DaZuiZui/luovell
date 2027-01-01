@@ -74,22 +74,26 @@ internal static class Evaluator
 
     public static Section? GetNumericSection(List<Section> sections, double value)
     {
-        if (sections.Count == 0)
+        var numericCount = sections.Count;
+        if (numericCount > 0 && sections[^1].HasTextPlaceholder)
+            numericCount--;
+
+        if (numericCount == 0)
             return null;
 
         // With two sections, zero shares the positive format. A third section gives zero its own format.
-        var useFirst = sections.Count == 1 || value > 0 || (value == 0 && sections.Count == 2);
+        var useFirst = numericCount == 1 || value > 0 || (value == 0 && numericCount == 2);
         if (sections[0].Condition?.Invoke(value) ?? useFirst)
             return sections[0];
 
-        if (sections.Count < 2)
+        if (numericCount < 2)
             return null;
 
-        var useSecond = sections.Count == 2 || value < 0;
+        var useSecond = numericCount == 2 || value < 0;
         if (sections[1].Condition?.Invoke(value) ?? useSecond)
             return sections[1];
 
-        return sections.Count >= 3 ? sections[2] : null;
+        return numericCount >= 3 ? sections[2] : null;
     }
 }
 
@@ -109,6 +113,7 @@ internal class Section
     public int SectionIndex { get; set; }
     public SectionType Type { get; set; }
     public Func<double, bool>? Condition { get; set; }
+    public bool HasTextPlaceholder { get; set; }
     public List<string>? GeneralTextDateDurationParts { get; set; }
 }
 
@@ -699,6 +704,8 @@ internal static class Parser
             Type = type,
             SectionIndex = index,
             Condition = condition,
+            // Empty sections and literals are also parsed as Text but still occupy a numeric position.
+            HasTextPlaceholder = type == SectionType.Text && tokens.Contains("@"),
             GeneralTextDateDurationParts = generalTextDateDuration
         };
     }
