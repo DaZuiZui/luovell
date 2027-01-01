@@ -96,6 +96,32 @@ public class HorizontalFillTests
         Assert.Equal("A1:E9", (string?)root.Element(root.Name.Namespace + "dimension")?.Attribute("ref"));
     }
 
+    [Fact]
+    public void VerticalMergeRepeatsWithEachStudentWhileSharedTitleExpands()
+    {
+        var template = Template(sheet =>
+        {
+            sheet.Range("B1:B2").Merge();
+            sheet.Cell("B1").Value = "{{Students.Name}}";
+            sheet.Cell("B3").Value = "{{Students.Score}}";
+            sheet.Range("A4:B4").Merge();
+            sheet.Cell("A4").Value = "{{Title}}";
+        });
+        var students = new[] { new { Name = "Alice", Score = 95 }, new { Name = "Bob", Score = 80 } };
+        using var output = new MemoryStream();
+        _templater.FillTemplate(output, template, new { Students = students, Title = "Grades" }, _configuration);
+        output.Position = 0;
+        using var workbook = new XLWorkbook(output);
+        var sheet = workbook.Worksheet(1);
+        Assert.Equal(new[] { "A4:C4", "B1:B2", "C1:C2" },
+            sheet.MergedRanges.Select(range => range.RangeAddress.ToString()).OrderBy(address => address));
+        Assert.Equal("Alice", sheet.Cell("B1").GetString());
+        Assert.Equal("Bob", sheet.Cell("C1").GetString());
+        Assert.Equal(95, sheet.Cell("B3").GetDouble());
+        Assert.Equal(80, sheet.Cell("C3").GetDouble());
+        Assert.Equal("Grades", sheet.Cell("A4").GetString());
+    }
+
     [Theory]
     [InlineData(0, "")]
     [InlineData(1, "Alice")]

@@ -33,7 +33,7 @@ internal partial class OpenXmlTemplate
         var lastColumn = 0;
         var lastRow = 0;
         var memberPrefix = name + ".";
-        var placeholders = new HashSet<XElement>();
+        var placeholderRows = new HashSet<int>();
         foreach (var row in rows)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -56,7 +56,7 @@ internal partial class OpenXmlTemplate
                     if (column != 0 && column != x)
                         throw new InvalidDataException($"Place all horizontal placeholders for '{name}' in one column per sheet.");
                     column = x;
-                    placeholders.Add(cell);
+                    placeholderRows.Add(y);
                     break;
                 }
             }
@@ -84,20 +84,20 @@ internal partial class OpenXmlTemplate
             throw new InvalidDataException($"The horizontal template parameter '{name}' must be a collection.");
         }
 
-        var fill = new HorizontalFill(name, column, items);
+        var fill = new HorizontalFill(name, column, items, placeholderRows);
         if (items.Count > 1)
         {
             fill.ExpandRanges(worksheet, lastColumn, lastRow);
             foreach (var row in rows)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                fill.ExpandRow(row, placeholders);
+                fill.ExpandRow(row);
             }
         }
         return fill;
     }
 
-    private sealed class HorizontalFill(string name, int column, List<object?> items)
+    private sealed class HorizontalFill(string name, int column, List<object?> items, HashSet<int> placeholderRows)
     {
         public string Name => name;
         private int ExtraColumns => items.Count - 1;
@@ -115,7 +115,7 @@ internal partial class OpenXmlTemplate
             return TryResolvePropertyPath(item, path, resolveNullParent: true, out var value) ? value : null;
         }
 
-        public void ExpandRow(XElement row, HashSet<XElement> placeholders)
+        public void ExpandRow(XElement row)
         {
             row.Attribute("spans")?.Remove();
             foreach (var cell in row.Elements(SpreadsheetNs + "c").ToList())
@@ -134,7 +134,7 @@ internal partial class OpenXmlTemplate
                     cell.SetAttributeValue("r", CellReferenceConverter.GetCellFromCoordinates(x + ExtraColumns, y));
 
                 if (x == column)
-                    CopyCells(cell, y, formula, placeholders.Contains(cell));
+                    CopyCells(cell, y, formula, placeholderRows.Contains(y));
                 if (formula is not null)
                     formula.Value = ShiftReferences(formula.Value, x == column ? 0 : null);
             }
@@ -194,8 +194,23 @@ internal partial class OpenXmlTemplate
                 }
             }
 
-            foreach (var merge in worksheet.Elements(SpreadsheetNs + "mergeCells").Elements(SpreadsheetNs + "mergeCell"))
-                ShiftRange(merge.Attribute("ref"));
+            foreach (var merge in worksheet.Elements(SpreadsheetNs + "mergeCells").Elements(SpreadsheetNs + "mergeCell").ToList())
+            {
+                var range = new XMergeCell(merge);
+                // Only a vertical merge anchored at a repeated value belongs to each item.
+                if (range.Width != 1 || range.Height == 1 || range.X1 + 1 != column || !placeholderRows.Contains(range.Y1))
+                {
+                    ShiftRange(merge.Attribute("ref"));
+                    continue;
+                }
+
+                for (var offset = ExtraColumns; offset > 0; offset--)
+                {
+                    var letters = CellReferenceConverter.GetAlphabeticalIndex(range.X1 + offset);
+                    merge.AddAfterSelf(new XElement(merge.Name, new XAttribute("ref", $"{letters}{range.Y1}:{letters}{range.Y2}")));
+                }
+            }
+
             ShiftRange(worksheet.Element(SpreadsheetNs + "autoFilter")?.Attribute("ref"));
             foreach (var format in worksheet.Elements(SpreadsheetNs + "conditionalFormatting"))
                 ShiftRange(format.Attribute("sqref"));
