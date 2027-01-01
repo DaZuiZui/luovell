@@ -113,7 +113,7 @@ internal partial class OpenXmlTemplate
     }
 
     [CreateSyncVersion]
-    private async Task GenerateSheetByCreateModeAsync(ZipArchiveEntry templateSheetZipEntry, Stream outputZipSheetEntryStream, IDictionary<string, object?> inputMaps, IDictionary<int, string> sharedStrings, bool mergeCells = false, CancellationToken cancellationToken = default)
+    private async Task GenerateSheetByCreateModeAsync(ZipArchiveEntry templateSheetZipEntry, Stream outputZipSheetEntryStream, IDictionary<string, object?> inputMaps, IDictionary<int, string> sharedStrings, HorizontalCollection? horizontalCollection, bool mergeCells = false, CancellationToken cancellationToken = default)
     {
         var newTemplateStream = await templateSheetZipEntry.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var disposableNewTemplateStream = newTemplateStream.ConfigureAwait(false);
@@ -134,7 +134,7 @@ internal partial class OpenXmlTemplate
         FillMissingReferences(rows);
 
         InjectSharedStrings(sharedStrings, rows);
-        var horizontal = ExpandHorizontalCollection(worksheet!, rows, inputMaps, cancellationToken);
+        var horizontal = ExpandHorizontalCollection(worksheet!, rows, inputMaps, horizontalCollection, cancellationToken);
         GetMergeCells(worksheet);
         AddMissingMergeAnchorCells(newSheetData);
         UpdateDimensionAndGetRowsInfo(inputMaps, worksheet, rows, !mergeCells, horizontal);

@@ -22,13 +22,52 @@ internal partial class OpenXmlTemplate
     private static XElement? CellText(XElement cell) =>
         cell.Element(SpreadsheetNs + "v") ?? cell.Element(SpreadsheetNs + "is")?.Element(SpreadsheetNs + "t");
 
-    private HorizontalFill? ExpandHorizontalCollection(XElement worksheet, IEnumerable<XElement> rows,
-        IDictionary<string, object?> inputs, CancellationToken cancellationToken = default)
+    // One fill can use the same source on many sheets, or different sources on parametrized sheets.
+    private sealed class HorizontalCollection(string name)
     {
-        var name = _configuration.HorizontalTemplateCollection;
-        if (name is null or "" || !inputs.TryGetValue(name, out var source))
+        private readonly Dictionary<object, List<object?>> _itemsBySource = new(ReferenceEqualityComparer.Instance);
+        public string Name => name;
+
+        public List<object?> GetItems(object? source, int lastColumn, CancellationToken cancellationToken)
+        {
+            if (source is null)
+                return [];
+            if (source is DataTable table)
+                source = table.Rows;
+            if (source is not IEnumerable values || source is string or byte[])
+                throw new InvalidDataException($"The horizontal template parameter '{name}' must be a collection.");
+
+            void CheckColumnLimit(int count)
+            {
+                if (lastColumn + count - 1 > CellReferenceConverter.MaxColumnNumber)
+                    throw new InvalidDataException($"Filling '{name}' would exceed Excel's column limit.");
+            }
+
+            if (_itemsBySource.TryGetValue(source, out var items))
+            {
+                CheckColumnLimit(items.Count);
+                return items;
+            }
+
+            items = [];
+            foreach (var item in values)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                CheckColumnLimit(items.Count + 1);
+                items.Add(item);
+            }
+            _itemsBySource.Add(source, items);
+            return items;
+        }
+    }
+
+    private static HorizontalFill? ExpandHorizontalCollection(XElement worksheet, IEnumerable<XElement> rows,
+        IDictionary<string, object?> inputs, HorizontalCollection? collection, CancellationToken cancellationToken = default)
+    {
+        if (collection is null || !inputs.TryGetValue(collection.Name, out var source))
             return null;
 
+        var name = collection.Name;
         var column = 0;
         var lastColumn = 0;
         var lastRow = 0;
@@ -65,25 +104,7 @@ internal partial class OpenXmlTemplate
         if (column == 0)
             return null;
 
-        // Materialize once so every subject row uses the same item order, even for a single-pass source.
-        var items = new List<object?>();
-        if (source is DataTable table)
-            source = table.Rows;
-        if (source is IEnumerable values and not (string or byte[]))
-        {
-            foreach (var item in values)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (lastColumn + items.Count > CellReferenceConverter.MaxColumnNumber)
-                    throw new InvalidDataException($"Filling '{name}' would exceed Excel's column limit.");
-                items.Add(item);
-            }
-        }
-        else if (source is not null)
-        {
-            throw new InvalidDataException($"The horizontal template parameter '{name}' must be a collection.");
-        }
-
+        var items = collection.GetItems(source, lastColumn, cancellationToken);
         var fill = new HorizontalFill(name, column, items, placeholderRows);
         if (items.Count > 1)
         {

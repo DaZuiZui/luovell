@@ -174,6 +174,73 @@ public class HorizontalFillTests
     }
 
     [Fact]
+    public async Task SinglePassSourceIsSharedAcrossWorksheets()
+    {
+        var template = Template(sheet =>
+        {
+            sheet.Name = "Math";
+            sheet.Cell("B1").Value = "{{Students.Name}}";
+            sheet.Workbook.AddWorksheet("English").Cell("B1").Value = "{{Students.Name}}";
+        });
+        var passes = 0;
+        IEnumerable<object> Students()
+        {
+            if (++passes > 1)
+                yield break;
+            yield return new { Name = "Alice" };
+            yield return new { Name = "Bob" };
+        }
+
+        using var output = new MemoryStream();
+        await _templater.FillTemplateAsync(output, template, new { Students = Students() }, _configuration);
+        output.Position = 0;
+        using var workbook = new XLWorkbook(output);
+        foreach (var name in new[] { "Math", "English" })
+        {
+            var sheet = workbook.Worksheet(name);
+            Assert.Equal("Alice", sheet.Cell("B1").GetString());
+            Assert.Equal("Bob", sheet.Cell("C1").GetString());
+        }
+        Assert.Equal(1, passes);
+    }
+
+    [Fact]
+    public void ParametrizedSheetUsesItsOwnHorizontalSource()
+    {
+        var template = Template(sheet =>
+        {
+            sheet.Cell("B1").Value = "{{Students}}";
+            sheet.Workbook.AddWorksheet("$Classes$").Cell("B1").Value = "{{Students}}";
+        });
+        var input = new
+        {
+            Students = new[] { "Alice", "Bob" },
+            Classes = new[] { new { Students = new[] { "Carol" } } }
+        };
+        using var output = new MemoryStream();
+        _templater.FillTemplate(output, template, input, _configuration);
+        output.Position = 0;
+        using var workbook = new XLWorkbook(output);
+        Assert.Equal("Bob", workbook.Worksheet(1).Cell("C1").GetString());
+        Assert.Equal("Carol", workbook.Worksheet(2).Cell("B1").GetString());
+        Assert.True(workbook.Worksheet(2).Cell("C1").IsEmpty());
+    }
+
+    [Fact]
+    public void ReusedSourceStillChecksEachWorksheetsColumnLimit()
+    {
+        var template = Template(sheet =>
+        {
+            sheet.Cell("B1").Value = "{{Students}}";
+            sheet.Workbook.AddWorksheet("Wide").Cell("XFD1").Value = "{{Students}}";
+        });
+        using var output = new MemoryStream();
+        var error = Assert.Throws<InvalidDataException>(() =>
+            _templater.FillTemplate(output, template, new { Students = new[] { "Alice", "Bob" } }, _configuration));
+        Assert.Contains("column limit", error.Message);
+    }
+
+    [Fact]
     public async Task OtherCollectionsStillFillDownOnTheSameSheet()
     {
         var template = Template(sheet =>
