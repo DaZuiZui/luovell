@@ -45,6 +45,49 @@ public class MiniWordMarkdownTests
     }
 
     [Fact]
+    public void AppliesInlineFormattingAcrossSoftLineBreaks()
+    {
+        using var document = Render("Read **this\ncarefully** today");
+        var paragraph = Assert.Single(document.MainDocumentPart!.Document.Body!.Elements<Paragraph>());
+        Assert.Equal("Read this carefully today", paragraph.InnerText);
+        Assert.Equal("this carefully", paragraph.Elements<Run>().Single(r => r.RunProperties?.Bold != null).InnerText);
+    }
+
+    [Fact]
+    public void InlineFormattingStopsAtBlockBoundaries()
+    {
+        using var document = Render("Before **one\n# two**\nNext\n- item\nLast\nA | B\n--- | ---");
+        var blocks = document.MainDocumentPart!.Document.Body!.ChildElements;
+        Assert.Equal(new[] { "Before **one", "two**", "Next", "item", "Last", "AB" },
+            blocks.Select(block => block.InnerText));
+        Assert.IsType<Table>(blocks.Last());
+    }
+
+    [Fact]
+    public void KeepsUnderscoresInsideBoldText()
+    {
+        using var document = Render("__my_value__");
+        var run = Assert.Single(document.MainDocumentPart!.Document.Body!.Descendants<Run>());
+        Assert.Equal("my_value", run.InnerText);
+        Assert.NotNull(run.RunProperties?.Bold);
+    }
+
+    [Theory]
+    [InlineData("https://example.org/Foo_(bar)")]
+    [InlineData("https://example.org/Foo_(bar(baz))/more")]
+    public void KeepsBalancedParenthesesInHyperlinkTargets(string target)
+    {
+        using var document = Render($"See [Wiki]({target}).");
+        var part = document.MainDocumentPart!;
+        var paragraph = Assert.Single(part.Document.Body!.Elements<Paragraph>());
+        Assert.Equal("See Wiki.", paragraph.InnerText);
+        var link = Assert.Single(paragraph.Elements<Hyperlink>());
+        var relationship = Assert.Single(part.HyperlinkRelationships);
+        Assert.Equal(relationship.Id, link.Id!.Value);
+        Assert.Equal(target, relationship.Uri.AbsoluteUri);
+    }
+
+    [Fact]
     public void OnlyCreatesRelationshipsForWebLinks()
     {
         const string literal = "[local](file:///tmp/data) [relative](test) ![image](https://example.org/img)";
@@ -112,6 +155,9 @@ public class MiniWordMarkdownTests
     [Theory]
     [InlineData("", "")]
     [InlineData("a | b\n--- | text", "a | b --- | text")]
+    [InlineData("** one **", "** one **")]
+    [InlineData("__ one__ and __two __", "__ one__ and __two __")]
+    [InlineData("[Wiki](https://example.org/Foo_(bar)", "[Wiki](https://example.org/Foo_(bar)")]
     [InlineData("{{name}} <tag> **open user_id_code", "{{name}} <tag> **open user_id_code")]
     public void KeepsPlainTextWhenThereIsNoMatchingSyntax(string input, string expected)
     {

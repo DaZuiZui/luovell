@@ -18,6 +18,7 @@
 namespace Apache.Luovell
 {
     using System;
+    using System.Collections.Generic;
     using System.Globalization;
     using System.IO;
     using System.Linq;
@@ -31,13 +32,16 @@ namespace Apache.Luovell
         private static readonly Regex ListItem = new Regex(@"^(?:[-+*]|([0-9]{1,9})\.)\s+(.+)$");
         private static readonly Regex Divider = new Regex(@"^:?-{3,}:?$");
         private static readonly Regex Inline = new Regex(
-            @"(?<!!)\[(?<label>[^\[\]]+)\]\((?<url>[^()\s]+)\)" +
-            @"|\*\*(?<bold>[^*]+)\*\*|(?<!\w)__(?<bold>[^_]+)__(?!\w)" +
+            // Push and pop inner parentheses so only an unmatched ')' can end the link.
+            @"(?<!!)\[(?<label>[^\[\]]+)\]\((?<url>(?:[^()\s]|(?<open>\()|(?<-open>\)))+)(?(open)(?!))\)" +
+            @"|\*\*(?!\s)(?<bold>[^*]+)(?<!\s)\*\*" +
+            @"|(?<!\w)__(?!\s)(?<bold>(?:[^_]|_(?!_))+)(?<!\s)__(?!\w)" +
             @"|(?<!\*)\*(?!\s)(?<italic>[^*]+)(?<!\s)\*(?!\*)" +
             @"|(?<!\w)_(?!\s)(?<italic>[^_]+)(?<!\s)_(?!\w)");
 
         private readonly MiniWordPackage package = new MiniWordPackage();
         private readonly XElement body = new XElement(W + "body");
+        private readonly List<string> paragraphLines = new List<string>();
         private readonly MiniWordPart part;
         private XElement styles;
         private XElement numbering;
@@ -52,50 +56,52 @@ namespace Apache.Luovell
         internal void Write(Stream stream, string markdown)
         {
             var lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-            XElement paragraph = null;
             for (var i = 0; i < lines.Length; i++)
             {
                 var line = lines[i].Trim();
-                if (line.Length == 0 || TryWriteTable(lines, ref i))
+                if (line.Length == 0)
                 {
-                    paragraph = null;
+                    FlushParagraph();
                     continue;
                 }
+                if (TryWriteTable(lines, ref i))
+                    continue;
 
                 var heading = Heading.Match(line);
                 if (heading.Success)
                 {
+                    FlushParagraph();
                     var style = HeadingStyle(heading.Groups[1].Length);
                     body.Add(CreateParagraph(heading.Groups[2].Value, style));
-                    paragraph = null;
                     continue;
                 }
 
                 var item = ListItem.Match(line);
                 if (item.Success)
                 {
+                    FlushParagraph();
                     WriteList(lines, ref i, item);
-                    paragraph = null;
                     continue;
                 }
 
-                if (paragraph == null)
-                {
-                    paragraph = new XElement(W + "p");
-                    body.Add(paragraph);
-                }
-                else
-                {
-                    paragraph.Add(TextRun(" "));
-                }
-                AppendInline(paragraph, line);
+                paragraphLines.Add(line);
             }
+            FlushParagraph();
 
             if (!body.HasElements)
                 body.Add(new XElement(W + "p"));
 
             package.CreateDocument(part, styles, numbering);
             package.Save(stream);
+        }
+
+        private void FlushParagraph()
+        {
+            if (paragraphLines.Count == 0)
+                return;
+
+            body.Add(CreateParagraph(string.Join(" ", paragraphLines)));
+            paragraphLines.Clear();
         }
 
         private static XElement Property(string name, object value)
@@ -170,6 +176,7 @@ namespace Apache.Luovell
             if (header.Length < 2 || header.Length != divider.Length || !divider.All(cell => Divider.IsMatch(cell)))
                 return false;
 
+            FlushParagraph();
             var grid = new XElement(W + "tblGrid", header.Select(cell => new XElement(W + "gridCol")));
             var edges = new[] { "top", "left", "bottom", "right", "insideH", "insideV" };
             var borders = new XElement(W + "tblBorders", edges.Select(edge => Property(edge, "single")));
