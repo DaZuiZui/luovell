@@ -124,6 +124,44 @@ public class MissingTemplateParameterTests
         Assert.Equal("Unit: ", sheet.Cell("B2").GetString());
     }
 
+    [Theory]
+    [InlineData("{{obj.Missing}}{{items.Name}}", false)]
+    [InlineData("{{items.Name}}{{obj.Missing}}", false)]
+    [InlineData("{{obj.Missing}}{{items.Name}}", true)]
+    [InlineData("{{items.Name}}{{obj.Missing}}", true)]
+    public void StrictModeChecksMissingMembersInEitherPlaceholderOrder(string cell, bool emptyCollection)
+    {
+        using var template = CreateTemplate(cell);
+        using var output = new MemoryStream();
+        var items = new[] { new { Name = "Bolt" } };
+        var input = new { obj = new { Name = "Parts" }, items = emptyCollection ? items.Take(0) : items };
+        var config = new OpenXmlConfiguration { IgnoreTemplateParameterMissing = false };
+
+        var error = Assert.Throws<KeyNotFoundException>(() =>
+            _templater.FillTemplate(output, template, input, configuration: config));
+
+        Assert.Contains("obj.Missing", error.Message);
+    }
+
+    [Fact]
+    public void IgnoringMissingMembersKeepsOtherValuesAfterACollectionPlaceholder()
+    {
+        using var template = CreateTemplate("{{items.Name}}{{obj.Missing}} / {{obj.Name}}", "{{items.Name}}{{others.Name}}");
+        using var output = new MemoryStream();
+        var items = new[] { new { Name = "Bolt" }, new { Name = "Nut" } };
+        var input = new { obj = new { Name = "Parts" }, items, others = new[] { new { Name = "Other" } } };
+        var config = new OpenXmlConfiguration { IgnoreTemplateParameterMissing = true };
+
+        _templater.FillTemplate(output, template, input, configuration: config);
+
+        using var workbook = new XLWorkbook(output);
+        var sheet = workbook.Worksheet(1);
+        Assert.Equal("Bolt / Parts", sheet.Cell("A1").GetString());
+        Assert.Equal("Nut / Parts", sheet.Cell("A2").GetString());
+        Assert.Equal("Bolt", sheet.Cell("B1").GetString());
+        Assert.Equal("Nut", sheet.Cell("B2").GetString());
+    }
+
     private static object CreateInput(bool useDictionary)
     {
         if (useDictionary)

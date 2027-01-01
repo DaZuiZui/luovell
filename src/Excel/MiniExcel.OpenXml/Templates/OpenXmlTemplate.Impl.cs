@@ -1519,6 +1519,7 @@ internal partial class OpenXmlTemplate
                 var matchCount = matches.Length;
                 var isMultiMatch = matchCount > 1 || (matchCount == 1 && v.Value != $"{{{{{matches[0]}}}}}");
 
+                var hasCollection = false;
                 foreach (var formatText in matches)
                 {
                     xRowInfo.FormatText = formatText;
@@ -1532,9 +1533,13 @@ internal partial class OpenXmlTemplate
                         continue;
                     }
 
-                    //cellValue = inputMaps[propNames[0]] - 1. From left to right, only the first set is used as the basis for the list
+                    // Only the first collection in a cell drives repetition. Keep processing later scalar placeholders.
                     if (cellValue is IEnumerable value and not (string or byte[]) && !IsDictionaryLookup(value, propNames))
                     {
+                        if (hasCollection)
+                            continue;
+                        hasCollection = true;
+
                         if (xRowInfo.IEnumerableMercell is null && _xMergeCellInfos.TryGetValue(r, out var info))
                         {
                             xRowInfo.IEnumerableMercell = info;
@@ -1607,8 +1612,12 @@ internal partial class OpenXmlTemplate
                             }
                         }
 
-                        //TODO: check if not contain 1 index
-                        //only check first one match IEnumerable, so only render one collection at same row
+                        if (isMultiMatch)
+                        {
+                            SetCellType(cell, ExcelDataTypes.InlineString);
+                            v = cell.Element(SpreadsheetNs + "is")!.Element(SpreadsheetNs + "t")!;
+                            continue;
+                        }
 
                         // Empty collection parameter will get exception  https://gitee.com/dotnetchina/MiniExcel/issues/I4WM67
                         if (xRowInfo.PropsMap is null)
@@ -1654,11 +1663,7 @@ internal partial class OpenXmlTemplate
 
                         var type = currentType;
 
-                        if (isMultiMatch)
-                        {
-                            SetCellType(cell, ExcelDataTypes.InlineString);
-                        }
-                        else if (TypeHelper.IsNumericType(type) && !type!.IsEnum)
+                        if (TypeHelper.IsNumericType(type) && !type!.IsEnum)
                         {
                             SetCellType(cell, ExcelDataTypes.Numeric);
                         }
@@ -1675,6 +1680,10 @@ internal partial class OpenXmlTemplate
                     }
                     else if (cellValue is DataTable dt)
                     {
+                        if (hasCollection)
+                            continue;
+                        hasCollection = true;
+
                         if (xRowInfo.CellIEnumerableValues is null)
                         {
                             xRowInfo.IEnumerablePropName = propNames[0];
@@ -1712,6 +1721,7 @@ internal partial class OpenXmlTemplate
                         if (isMultiMatch)
                         {
                             SetCellType(cell, ExcelDataTypes.InlineString);
+                            v = cell.Element(SpreadsheetNs + "is")!.Element(SpreadsheetNs + "t")!;
                         }
                         else if (TypeHelper.IsNumericType(type) && !type.IsEnum)
                         {
