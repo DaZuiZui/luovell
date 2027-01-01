@@ -173,7 +173,14 @@ namespace Apache.Luovell
                         ReplaceIfStatements(newRow, tags: valuesByKey);
                         ReplaceText(newRow, package, part, valuesByKey);
 
-                        row.AddBeforeSelf(newRow);
+                        if (table.Descendants(part.WordNamespace + "tr").Contains(row))
+                        {
+                            row.AddBeforeSelf(newRow);
+                        }
+                        else
+                        {
+                            table.Add(newRow);
+                        }
                     }
 
                     row.Remove();

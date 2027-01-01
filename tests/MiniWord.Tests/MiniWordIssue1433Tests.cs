@@ -17,6 +17,7 @@
 
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Validation;
 using DocumentFormat.OpenXml.Wordprocessing;
 using Xunit;
 
@@ -31,11 +32,13 @@ public class MiniWordIssue1433Tests
     {
         var row = Row("{{Items.Name}}");
         OpenXmlElement target = inContentControl ? new SdtRow(new SdtContentRow(row)) : row;
-        var template = WordTemplate.Create(new Table(Row("Before"), target, Row("After")));
+        var template = WordTemplate.Create(new Table(
+            new TableProperties(), new TableGrid(new GridColumn()), Row("Before"), target, Row("After")));
         var data = new { Items = new[] { new { Name = "One" }, new { Name = "Two" } } };
 
         using var output = new MemoryStream(await WordTemplate.Render(template, data, useAsync: false));
         using var result = WordprocessingDocument.Open(output, false);
+        Assert.Empty(new OpenXmlValidator().Validate(result));
         var rows = result.MainDocumentPart!.Document.Descendants<TableRow>().ToArray();
         Assert.Equal(new[] { "Before", "One", "Two", "After" }, rows.Select(row => row.InnerText));
         if (inContentControl)
