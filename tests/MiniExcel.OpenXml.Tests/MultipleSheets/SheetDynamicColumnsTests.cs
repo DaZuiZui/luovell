@@ -137,7 +137,7 @@ public class SheetDynamicColumnsTests
         using var reader = connection.ExecuteReader("SELECT 1 AS a, 2 AS a, 3 AS b");
         var configuration = new OpenXmlConfiguration
         {
-            DynamicColumnFirst = true,
+            UseOnlyDynamicColumns = true,
             DynamicColumns = [new DynamicExcelColumn("a"), new DynamicExcelColumn("b")]
         };
 
@@ -168,7 +168,7 @@ public class SheetDynamicColumnsTests
         var sheets = new Dictionary<string, object> { ["people"] = people, ["empty"] = empty, ["cities"] = cities };
         var configuration = new MiniExcelLibs.OpenXml.OpenXmlConfiguration
         {
-            DynamicColumnFirst = true,
+            UseOnlyDynamicColumns = true,
             DynamicColumns = [new DynamicExcelColumn("City") { Name = "Location" }],
             DynamicSheets =
             [
