@@ -112,7 +112,7 @@ internal partial class OpenXmlTemplate
                 return dictionary.TryGetValue(path[1], out var member) ? member : null;
             if (path.Length == 2 && item is DataRow row)
                 return row[path[1]];
-            return TryResolvePropertyPath(item, path, out var value) ? value : null;
+            return TryResolvePropertyPath(item, path, resolveNullParent: true, out var value) ? value : null;
         }
 
         public void ExpandRow(XElement row, HashSet<XElement> placeholders)
