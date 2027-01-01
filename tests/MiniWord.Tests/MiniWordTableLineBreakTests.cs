@@ -25,19 +25,19 @@ namespace Apache.Luovell.Tests.Word;
 public class MiniWordTableLineBreakTests
 {
     [Theory]
-    [InlineData("line1\r\nline2\r\nline3", "line1\nline2\nline3")]
-    [InlineData("line1\nline2\nline3", "line1\nline2\nline3")]
-    [InlineData("line1\rline2\rline3", "line1\nline2\nline3")]
-    [InlineData("\r\nline1\n\nline2\r\n", "\nline1\n\nline2\n")]
-    public void TableCellKeepsEachLineBreakInPlace(string value, string expected)
+    [InlineData("line1\r\nline2\r\nline3", "line1\nline2\nline3", false)]
+    [InlineData("line1\nline2\nline3", "line1\nline2\nline3", false)]
+    [InlineData("line1\rline2\rline3", "line1\nline2\nline3", false)]
+    [InlineData("line1\rline2\rline3", "line1\nline2\nline3", true)]
+    [InlineData("\r\nline1\n\nline2\r\n", "\nline1\n\nline2\n", false)]
+    public async Task TableCellKeepsEachLineBreakInPlace(string value, string expected, bool useAsync)
     {
         var run = new Run(new Text("{{Items.Description}}"), new Break(), new Text("footer"));
         var row = new TableRow(new TableCell(new Paragraph(run)));
         var template = WordTemplate.Create(new Table(new TableProperties(), new TableGrid(new GridColumn()), row));
-        using var output = new MemoryStream();
-        MiniWord.SaveAsByTemplate(output, template, new { Items = new[] { new { Description = value } } });
+        var data = new { Items = new[] { new { Description = value } } };
 
-        output.Position = 0;
+        using var output = new MemoryStream(await WordTemplate.Render(template, data, useAsync));
         using var result = WordprocessingDocument.Open(output, false);
         Assert.Empty(new OpenXmlValidator().Validate(result));
         var cell = Assert.Single(result.MainDocumentPart!.Document!.Descendants<TableCell>());
