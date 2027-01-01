@@ -47,24 +47,23 @@ internal class DataReaderWriteAdapter(IDataReader reader, MiniExcelBaseConfigura
 
     public IEnumerable<CellWriteInfo[]> GetRows(List<MiniExcelColumnMapping> mappings, CancellationToken cancellationToken = default)
     {
+        // Sequential readers require source order even when the sheet reorders columns.
+        var readOrder = mappings
+            .Where(map => map is not { ExcelIgnoreColumn: true })
+            .Select((map, outputIndex) => (map, outputIndex))
+            .OrderBy(column => column.map?.SourceOrdinal)
+            .ToArray();
+
         while (_reader.Read())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            yield return GetRowValues(mappings);
+            var row = new CellWriteInfo[readOrder.Length];
+            foreach (var (map, outputIndex) in readOrder)
+            {
+                var value = map is null ? null : _reader.GetValue(map.SourceOrdinal);
+                row[outputIndex] = new CellWriteInfo(value, outputIndex + 1, map);
+            }
+            yield return row;
         }
-    }
-
-    private CellWriteInfo[] GetRowValues(List<MiniExcelColumnMapping> mappings)
-    {
-        var result = new List<CellWriteInfo>(mappings.Count);
-        foreach (var map in mappings)
-        {
-            if (map is { ExcelIgnoreColumn: true })
-                continue;
-
-            var value = map is null ? null : _reader.GetValue(map.SourceOrdinal);
-            result.Add(new CellWriteInfo(value, result.Count + 1, map));
-        }
-        return result.ToArray();
     }
 }

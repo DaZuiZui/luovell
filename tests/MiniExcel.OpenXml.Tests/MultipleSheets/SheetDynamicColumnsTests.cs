@@ -131,6 +131,40 @@ public class SheetDynamicColumnsTests
     }
 
     [Fact]
+    public void ExportReadsSequentialReaderInSourceOrderWhenSheetColumnsAreReordered()
+    {
+        using var table = new DataTable();
+        table.Columns.Add("Id", typeof(int));
+        table.Columns.Add("Name");
+        table.Rows.Add(7, "Ada");
+        table.Rows.Add(8, "Grace");
+        using var reader = new SequentialReader(table.CreateDataReader());
+        var sheets = new Dictionary<string, object> { ["people"] = reader };
+        var configuration = new OpenXmlConfiguration
+        {
+            DynamicSheets =
+            [
+                new DynamicExcelSheetAttribute("people")
+                {
+                    DynamicColumns = [new DynamicExcelColumn("Name") { Index = 0 }]
+                }
+            ]
+        };
+
+        using var stream = new MemoryStream();
+        MiniExcelV2.Exporters.GetOpenXmlExporter().Export(stream, sheets, configuration: configuration);
+
+        using var workbook = new XLWorkbook(stream);
+        var sheet = workbook.Worksheet("people");
+        Assert.Equal("Name", sheet.Cell("A1").GetString());
+        Assert.Equal("Id", sheet.Cell("B1").GetString());
+        Assert.Equal("Ada", sheet.Cell("A2").GetString());
+        Assert.Equal(7, sheet.Cell("B2").GetDouble());
+        Assert.Equal("Grace", sheet.Cell("A3").GetString());
+        Assert.Equal(8, sheet.Cell("B3").GetDouble());
+    }
+
+    [Fact]
     public void ExportPreservesDistinctValuesForDuplicateReaderColumnNames()
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
@@ -234,5 +268,57 @@ public class SheetDynamicColumnsTests
         Assert.Equal("Number", other.Cell("B1").GetString());
         Assert.Equal(7, other.Cell("B2").GetDouble());
         Assert.Equal(18, other.Column(2).Width, 2);
+    }
+
+    private sealed class SequentialReader(IDataReader reader) : IDataReader
+    {
+        private int _lastOrdinal = -1;
+
+        public bool Read()
+        {
+            _lastOrdinal = -1;
+            return reader.Read();
+        }
+
+        public object GetValue(int i)
+        {
+            if (i < _lastOrdinal)
+                throw new InvalidOperationException($"Cannot read ordinal {i} after {_lastOrdinal} in sequential mode.");
+
+            _lastOrdinal = i;
+            return reader.GetValue(i);
+        }
+
+        public int FieldCount => reader.FieldCount;
+        public string GetName(int i) => reader.GetName(i);
+        public int GetOrdinal(string name) => reader.GetOrdinal(name);
+        public object this[int i] => GetValue(i);
+        public object this[string name] => GetValue(GetOrdinal(name));
+        public int Depth => reader.Depth;
+        public bool IsClosed => reader.IsClosed;
+        public int RecordsAffected => reader.RecordsAffected;
+        public bool NextResult() => reader.NextResult();
+        public DataTable? GetSchemaTable() => reader.GetSchemaTable();
+        public void Close() => reader.Close();
+        public void Dispose() => reader.Dispose();
+        public int GetValues(object[] values) => reader.GetValues(values);
+        public bool IsDBNull(int i) => reader.IsDBNull(i);
+        public Type GetFieldType(int i) => reader.GetFieldType(i);
+        public string GetDataTypeName(int i) => reader.GetDataTypeName(i);
+        public IDataReader GetData(int i) => reader.GetData(i);
+        public bool GetBoolean(int i) => reader.GetBoolean(i);
+        public byte GetByte(int i) => reader.GetByte(i);
+        public long GetBytes(int i, long offset, byte[]? buffer, int start, int length) => reader.GetBytes(i, offset, buffer, start, length);
+        public char GetChar(int i) => reader.GetChar(i);
+        public long GetChars(int i, long offset, char[]? buffer, int start, int length) => reader.GetChars(i, offset, buffer, start, length);
+        public DateTime GetDateTime(int i) => reader.GetDateTime(i);
+        public decimal GetDecimal(int i) => reader.GetDecimal(i);
+        public double GetDouble(int i) => reader.GetDouble(i);
+        public float GetFloat(int i) => reader.GetFloat(i);
+        public Guid GetGuid(int i) => reader.GetGuid(i);
+        public short GetInt16(int i) => reader.GetInt16(i);
+        public int GetInt32(int i) => reader.GetInt32(i);
+        public long GetInt64(int i) => reader.GetInt64(i);
+        public string GetString(int i) => reader.GetString(i);
     }
 }
