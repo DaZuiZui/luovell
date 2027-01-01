@@ -23,9 +23,11 @@ namespace Apache.Luovell.Tests.Pdf;
 public class ExcelReaderTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void UnstyledCellsInheritTheFillOfTheirOwnColumn(bool lowMemory)
+    [InlineData(false, "B1")]
+    [InlineData(true, "B1")]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    public void UnstyledCellsInheritTheFillOfTheirOwnColumn(bool lowMemory, string? secondCellReference)
     {
         using Stream workbook = new MemoryStream();
         using (var archive = new ZipArchive(workbook, ZipArchiveMode.Create, leaveOpen: true))
@@ -40,11 +42,12 @@ public class ExcelReaderTests
                   <cellXfs><xf fillId="0"/><xf fillId="2"/></cellXfs>
                 </styleSheet>
                 """);
-            WriteEntry(archive, "xl/worksheets/sheet1.xml", """
+            var reference = secondCellReference is null ? "" : $" r=\"{secondCellReference}\"";
+            WriteEntry(archive, "xl/worksheets/sheet1.xml", $"""
                 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
                   <cols><col min="1" max="1" style="1"/></cols>
                   <sheetData>
-                    <row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c></row>
+                    <row r="1"><c r="A1"><v>1</v></c><c{reference}><v>2</v></c><c r="C1"><v>3</v></c></row>
                   </sheetData>
                 </worksheet>
                 """);
@@ -56,7 +59,7 @@ public class ExcelReaderTests
         var sheets = ExcelReader.ReadSheets(storage?.Package ?? workbook, lowMemory: storage);
 
         var row = Assert.Single(Assert.Single(sheets).Rows);
-        Assert.Equal(new PdfColor?[] { PdfColor.Red, null }, row.Select(cell => cell.FillColor));
+        Assert.Equal(new PdfColor?[] { PdfColor.Red, null, null }, row.Select(cell => cell.FillColor));
     }
 
     private static void WriteEntry(ZipArchive archive, string path, string xml)
