@@ -74,6 +74,56 @@ public class MiniWordTableTests
     }
 
     [Fact]
+    public void NestedPropertiesAreResolvedOnEachListItem()
+    {
+        var data = new
+        {
+            Authors = new[] { new { Profile = new { Name = "Ada" } }, new { Profile = new { Name = "Sam" } } },
+            Editors = new[] { new { Name = "Eve" } }
+        };
+
+        var rows = Render(data, "{{Authors.Profile.Name}}", "{{Editors.Name}}");
+
+        Assert.Equal(new[] { "Ada", "Eve" }, rows[0]);
+        Assert.Equal(new[] { "Sam", "" }, rows[1]);
+    }
+
+    [Fact]
+    public void StringCollectionKeepsOtherFieldsInTheSameRun()
+    {
+        var data = new
+        {
+            Authors = new[] { new { Names = new[] { "Ada" } }, new { Names = new[] { "Lin", "Jo" } } },
+            Editors = new[] { new { Name = "Eve" }, new { Name = "Eli" } }
+        };
+
+        var rows = Render(data, "{{Authors.Names}} / {{Editors.Name}}");
+
+        Assert.Equal("Ada / Eve", rows[0][0]);
+        Assert.Equal("Lin / Eli\nJo / Eli", rows[1][0]);
+    }
+
+    [Fact]
+    public void MissingListItemClearsTheWholeInlineForeach()
+    {
+        var details = new List<MiniWordForeach>
+        {
+            new() { Value = new() { ["Name"] = "Ada" } }
+        };
+        var data = new
+        {
+            Authors = new[] { new { Details = details } },
+            Editors = new[] { new { Name = "Eve" }, new { Name = "Eli" } }
+        };
+
+        const string loop = "{{foreach{{Authors.Details.Name}}endforeach}}";
+        var rows = Render(data, loop, "{{Editors.Name}}", "[" + loop + "]");
+
+        Assert.Equal(new[] { "Ada", "Eve", "[Ada]" }, rows[0]);
+        Assert.Equal(new[] { "", "Eli", "[]" }, rows[1]);
+    }
+
+    [Fact]
     public void EmptyFirstListLeavesOtherListsAndSharedValuesInPlace()
     {
         var data = new
@@ -125,6 +175,10 @@ public class MiniWordTableTests
         var rows = result.MainDocumentPart!.Document.Descendants<TableRow>().ToArray();
         Assert.Equal("Header", rows.First().InnerText);
         Assert.Equal("Footer", rows.Last().InnerText);
-        return rows[1..^1].Select(row => row.Elements<TableCell>().Select(cell => cell.InnerText).ToArray()).ToArray();
+        static string CellText(TableCell cell) => string.Concat(cell.Descendants()
+            .Where(element => element is Text or Break)
+            .Select(element => element is Break ? "\n" : element.InnerText));
+
+        return rows[1..^1].Select(row => row.Elements<TableCell>().Select(CellText).ToArray()).ToArray();
     }
 }

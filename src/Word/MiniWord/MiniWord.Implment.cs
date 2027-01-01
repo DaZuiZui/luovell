@@ -102,8 +102,6 @@ namespace Apache.Luovell
             foreach (var row in rows)
             {
                 var innerText = GetInnerText(row)
-                    .Replace("{{foreach", "")
-                    .Replace("endforeach}}", "")
                     .Replace("{{if(", "")
                     .Replace(")if", "")
                     .Replace("endif}}", "");
@@ -113,12 +111,26 @@ namespace Apache.Luovell
                     continue;
                 }
 
-                // Match each field within a single placeholder, even after a scalar tag.
+                var loops = Regex.Matches(innerText, @"{{foreach.*?endforeach}}", RegexOptions.Singleline)
+                    .Cast<Match>().ToArray();
                 var sources = Regex.Matches(innerText, @"\{\{([^{}]+\.[^{}.]+)\}\}")
                     .Cast<Match>()
-                    .Select(match => GetTableField(tags, match.Groups[1].Value))
+                    .Select(match =>
+                    {
+                        var key = match.Groups[1].Value;
+                        var source = GetTableSource(tags, key);
+                        // Only a foreach body needs the collection (Rows.Details) instead of the full path.
+                        var lastDot = key.LastIndexOf('.');
+                        var isLoop = lastDot > source.Length && loops.Any(loop =>
+                            match.Index >= loop.Index && match.Index < loop.Index + loop.Length);
+                        if (isLoop)
+                        {
+                            key = key.Substring(0, lastDot);
+                        }
+                        return new { Source = source, Key = key, Path = key.Substring(source.Length + 1), IsLoop = isLoop };
+                    })
                     .Distinct()
-                    .GroupBy(key => key.Substring(0, key.LastIndexOf('.')))
+                    .GroupBy(field => field.Source)
                     .Select(group =>
                     {
                         var value = GetObjVal(tags, group.Key);
@@ -126,7 +138,7 @@ namespace Apache.Luovell
                         {
                             Value = value,
                             Items = GetTableItems(value),
-                            Fields = group.ToDictionary(key => key, key => key.Substring(group.Key.Length + 1))
+                            Fields = group.ToArray()
                         };
                     }).ToArray();
 
@@ -141,7 +153,7 @@ namespace Apache.Luovell
                 {
                     foreach (var field in source.Fields)
                     {
-                        valuesByKey[field.Key] = GetObjVal(source.Value, field.Value);
+                        valuesByKey[field.Key] = GetObjVal(source.Value, field.Path);
                     }
                 }
 
@@ -165,7 +177,8 @@ namespace Apache.Luovell
                         var item = index < list.Items.Count ? list.Items[index] : null;
                         foreach (var field in list.Fields)
                         {
-                            valuesByKey[field.Key] = GetObjVal(item, field.Value);
+                            valuesByKey[field.Key] = GetObjVal(item, field.Path) ??
+                                (field.IsLoop ? new List<MiniWordForeach>() : null);
                         }
                     }
 
@@ -179,22 +192,19 @@ namespace Apache.Luovell
             }
         }
 
-        private static string GetTableField(Dictionary<string, object> tags, string key)
+        private static string GetTableSource(Dictionary<string, object> tags, string key)
         {
-            // For an inline foreach such as Rows.Details.Name, the row supplies Rows.Details.
-            var dot = key.IndexOf('.');
-            var next = key.IndexOf('.', dot + 1);
-            while (next >= 0)
+            // Split at the first list, whether the nesting is before or after it.
+            var lastDot = key.LastIndexOf('.');
+            for (var dot = key.IndexOf('.'); dot < lastDot; dot = key.IndexOf('.', dot + 1))
             {
-                var value = GetObjVal(tags, key.Substring(0, dot));
-                if (IsTableList(value))
+                var prefix = key.Substring(0, dot);
+                if (IsTableList(GetObjVal(tags, prefix)))
                 {
-                    return key.Substring(0, next);
+                    return prefix;
                 }
-                dot = next;
-                next = key.IndexOf('.', next + 1);
             }
-            return key;
+            return key.Substring(0, lastDot);
         }
 
         private static bool IsTableList(object value)
@@ -455,7 +465,7 @@ namespace Apache.Luovell
             var word = part.WordNamespace;
             var texts = paragraph.Descendants(word + "t").ToArray();
             var source = string.Concat(texts.Select(text => text.Value));
-            if (texts.Length < 2 || !source.Contains("{{foreach"))
+            if (!source.Contains("{{foreach"))
             {
                 return;
             }
@@ -467,15 +477,12 @@ namespace Apache.Luovell
             {
                 var first = textAt[loop.Index];
                 var last = textAt[loop.Index + loop.Length - 1];
-                if (first.Parent == last.Parent)
-                {
-                    continue;
-                }
-
                 var body = loop.Groups[1];
                 var tag = tags.FirstOrDefault(pair => pair.Value is List<MiniWordForeach> &&
                     body.Value.Contains("{{" + pair.Key + "."));
-                if (!(tag.Value is List<MiniWordForeach> items))
+                // Empty loops must remove just the matched range, even within a single run.
+                if (!(tag.Value is List<MiniWordForeach> items) ||
+                    (items.Count != 0 && first.Parent == last.Parent))
                 {
                     continue;
                 }
@@ -652,6 +659,7 @@ namespace Apache.Luovell
                             text,
                             fullMatch ? tag.Key : partialMatch.Groups[1].Value,
                             fullMatch ? tag.Value : GetObjVal(tags, partialMatch.Groups[1].Value),
+                            tags,
                             package,
                             part);
                         if (text.Parent == null)
@@ -674,6 +682,7 @@ namespace Apache.Luovell
             XElement text,
             string key,
             object value,
+            IEnumerable<KeyValuePair<string, object>> tags,
             MiniWordPackage package,
             MiniWordPart part)
         {
@@ -682,6 +691,9 @@ namespace Apache.Luovell
 
             if (strings != null && !(value is string))
             {
+                // Only resolve sibling placeholders present in the template, not tags from item data.
+                var remaining = tags.Where(tag => tag.Key != key &&
+                    text.Value.Contains("{{" + tag.Key + "}}")).ToArray();
                 var first = true;
                 foreach (var item in strings)
                 {
@@ -691,9 +703,21 @@ namespace Apache.Luovell
                     }
 
                     var clone = new XElement(text);
-                    clone.Value = EvaluateIfStatement(
-                        text.Value.Replace(placeholder, item));
+                    clone.Value = text.Value.Replace(placeholder, item);
                     text.AddBeforeSelf(clone);
+                    foreach (var field in remaining)
+                    {
+                        ReplaceValue(run, clone, field.Key, field.Value, remaining, package, part);
+                        if (clone.Parent == null)
+                        {
+                            break;
+                        }
+                    }
+
+                    if (clone.Parent != null)
+                    {
+                        clone.Value = EvaluateIfStatement(clone.Value);
+                    }
                     first = false;
                 }
 
