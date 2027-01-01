@@ -311,7 +311,10 @@ namespace Apache.Luovell
                         })
                         .LastOrDefault(tag =>
                             tag.StartIndex >= 0 &&
-                            tag.EndIndex > tag.StartIndex);
+                            tag.EndIndex > tag.StartIndex &&
+                            // Keep the loop's run properties until the row data is available.
+                            (!tag.Match.Value.StartsWith("{{foreach", StringComparison.Ordinal) ||
+                             texts[tag.StartIndex].Parent == texts[tag.EndIndex].Parent));
 
                     if (splitTag == null)
                     {
@@ -438,6 +441,173 @@ namespace Apache.Luovell
             }
         }
 
+        private static bool ReplaceFormattedForeach(
+            XElement[] texts,
+            MiniWordPackage package,
+            MiniWordPart part,
+            Dictionary<string, object> tags)
+        {
+            var word = part.WordNamespace;
+            var source = string.Concat(texts.Select(text => text.Value));
+            if (texts.Length < 2 || !source.Contains("{{foreach"))
+            {
+                return false;
+            }
+
+            // Match across run boundaries, then work backwards to preserve earlier offsets.
+            var textAt = texts.SelectMany(text => Enumerable.Repeat(text, text.Value.Length)).ToArray();
+            var replaced = false;
+            var loops = Regex.Matches(source, @"{{foreach(.*?)endforeach}}", RegexOptions.Singleline);
+            foreach (var loop in loops.Cast<Match>().Reverse())
+            {
+                var first = textAt[loop.Index];
+                var last = textAt[loop.Index + loop.Length - 1];
+                if (first.Parent == last.Parent)
+                {
+                    continue;
+                }
+
+                var body = loop.Groups[1];
+                var tag = tags.FirstOrDefault(pair => pair.Value is List<MiniWordForeach> &&
+                    body.Value.Contains("{{" + pair.Key + "."));
+                if (!(tag.Value is List<MiniWordForeach> items))
+                {
+                    continue;
+                }
+
+                var tokens = Regex.Matches(body.Value, @"{{if\((.*?)\)if|endif}}|{{([^{}]+)}}");
+                var rendered = new XElement(word + "p");
+                string separator = null;
+                foreach (var item in items)
+                {
+                    // Match single-run foreach conversion while keeping global tags available.
+                    var fields = new Dictionary<string, object>(tags);
+                    fields.Remove(tag.Key);
+                    foreach (var entry in item.Value)
+                    {
+                        fields[tag.Key + "." + entry.Key] = entry.Value?.ToString();
+                    }
+
+                    var copy = RenderForeachItem(body, tokens, textAt, fields);
+                    ReplaceTextParagraph(copy, package, part, fields);
+                    if (GetInnerText(copy).Length == 0 && !copy.Descendants(word + "drawing").Any())
+                    {
+                        continue;
+                    }
+
+                    if (!string.IsNullOrEmpty(separator))
+                    {
+                        rendered.Add(FormattedRun(first.Parent, separator));
+                    }
+                    rendered.Add(copy.Elements());
+                    separator = item.Separator;
+                }
+
+                // Keep uniformly formatted text in one run, as for a single-run template.
+                var firstRun = rendered.Elements().FirstOrDefault();
+                if (firstRun != null && rendered.Elements().All(run =>
+                    run.Name == word + "r" &&
+                    run.Elements().All(e => e.Name == word + "rPr" || e.Name == word + "t") &&
+                    XNode.DeepEquals(run.Element(word + "rPr"), firstRun.Element(word + "rPr"))))
+                {
+                    last.Parent.AddBeforeSelf(FormattedRun(firstRun, GetInnerText(rendered)));
+                }
+                else
+                {
+                    last.Parent.AddBeforeSelf(rendered.Elements());
+                }
+
+                replaced = true;
+
+                // Only remove the matched text. The prefix and suffix keep their original runs.
+                var offset = loop.Index;
+                var start = offset - Array.IndexOf(textAt, first);
+                while (offset < loop.Index + loop.Length)
+                {
+                    var text = textAt[offset];
+                    var run = text.Parent;
+                    var count = Math.Min(text.Value.Length - start, loop.Index + loop.Length - offset);
+                    text.Value = text.Value.Remove(start, count);
+                    if (text.Value.Length == 0)
+                    {
+                        text.Remove();
+                        if (run.Elements().All(element => element.Name == word + "rPr"))
+                        {
+                            run.Remove();
+                        }
+                    }
+                    else
+                    {
+                        text.SetAttributeValue(XNamespace.Xml + "space", "preserve");
+                    }
+                    offset += count;
+                    start = 0;
+                }
+            }
+
+            return replaced;
+        }
+
+        private static XElement RenderForeachItem(
+            Group body, MatchCollection tokens, XElement[] textAt, Dictionary<string, object> fields)
+        {
+            var paragraph = new XElement(textAt[body.Index].Name.Namespace + "p");
+            var index = 0;
+            var visible = true;
+            foreach (Match token in tokens)
+            {
+                if (visible)
+                {
+                    AppendLiteral(paragraph, body, textAt, index, token.Index);
+                }
+                if (token.Groups[1].Success)
+                {
+                    var condition = token.Groups[1].Value;
+                    foreach (var field in fields)
+                    {
+                        condition = condition.Replace("{{" + field.Key + "}}", field.Value?.ToString());
+                    }
+                    var statement = condition.Split(',');
+                    visible = EvaluateStatement(statement[0], statement[1], statement[2]);
+                }
+                else if (token.Value == "endif}}")
+                {
+                    visible = true;
+                }
+                else if (visible)
+                {
+                    // The braces may be in a different run from the field name.
+                    var run = textAt[body.Index + token.Groups[2].Index].Parent;
+                    paragraph.Add(FormattedRun(run, token.Value));
+                }
+                index = token.Index + token.Length;
+            }
+            AppendLiteral(paragraph, body, textAt, index, body.Length);
+            return paragraph;
+        }
+
+        private static void AppendLiteral(XElement paragraph, Group body, XElement[] textAt, int start, int end)
+        {
+            while (start < end)
+            {
+                var run = textAt[body.Index + start].Parent;
+                var next = start + 1;
+                while (next < end && textAt[body.Index + next].Parent == run)
+                {
+                    next++;
+                }
+                paragraph.Add(FormattedRun(run, body.Value.Substring(start, next - start)));
+                start = next;
+            }
+        }
+
+        private static XElement FormattedRun(XElement source, string text)
+        {
+            var word = source.Name.Namespace;
+            return new XElement(source.Name, source.Attributes(), source.Element(word + "rPr"),
+                new XElement(word + "t", new XAttribute(XNamespace.Xml + "space", "preserve"), text));
+        }
+
         private static IEnumerable<string> GetMatchingKeys(string text, KeyValuePair<string, object> tag)
         {
             var prefix = "{{" + tag.Key;
@@ -467,9 +637,18 @@ namespace Apache.Luovell
             MiniWordPart part,
             Dictionary<string, object> tags)
         {
-            var replaced = false;
-            foreach (var text in GetParagraphTexts(paragraph).ToArray())
+            // Formatted loops render their own runs. Only process the original text nodes here.
+            var texts = GetParagraphTexts(paragraph).ToArray();
+            var replaced = tags.Values.Any(value => value is List<MiniWordForeach>) &&
+                           ReplaceFormattedForeach(texts, package, part, tags);
+
+            foreach (var text in texts)
             {
+                if (text.Parent == null)
+                {
+                    continue;
+                }
+
                 foreach (var tag in tags)
                 {
                     foreach (var key in GetMatchingKeys(text.Value, tag))
@@ -986,14 +1165,15 @@ namespace Apache.Luovell
                 throw new InvalidDataException("The picture does not contain any data");
             }
 
+            picture.GetExtent(data, out var cx, out var cy);
             var relationshipId = package.AddImage(part, picture, data);
             if (picture.WrappingType == MiniWordPictureWrappingType.Anchor)
             {
-                AddPictureAnchor(package, part, run, relationshipId, picture);
+                AddPictureAnchor(package, part, run, relationshipId, picture, cx, cy);
             }
             else
             {
-                AddPictureInline(package, part, run, relationshipId, picture);
+                AddPictureInline(package, part, run, relationshipId, picture, cx, cy);
             }
         }
 
@@ -1002,7 +1182,9 @@ namespace Apache.Luovell
             MiniWordPart part,
             XElement run,
             string relationshipId,
-            MiniWordPicture picture)
+            MiniWordPicture picture,
+            long cx,
+            long cy)
         {
             run.Add(new XElement(
                 part.WordNamespace + "drawing",
@@ -1014,8 +1196,8 @@ namespace Apache.Luovell
                     new XAttribute("distR", "0"),
                     new XElement(
                         part.DrawingNamespace + "extent",
-                        new XAttribute("cx", picture.Cx),
-                        new XAttribute("cy", picture.Cy)),
+                        new XAttribute("cx", cx),
+                        new XAttribute("cy", cy)),
                     new XElement(
                         part.DrawingNamespace + "effectExtent",
                         new XAttribute("l", "0"),
@@ -1028,7 +1210,7 @@ namespace Apache.Luovell
                         new XElement(
                             part.DrawingMainNamespace + "graphicFrameLocks",
                             new XAttribute("noChangeAspect", "1"))),
-                    CreateGraphic(part, relationshipId, picture))));
+                    CreateGraphic(part, relationshipId, picture, cx, cy))));
         }
 
         private static void AddPictureAnchor(
@@ -1036,7 +1218,9 @@ namespace Apache.Luovell
             MiniWordPart part,
             XElement run,
             string relationshipId,
-            MiniWordPicture picture)
+            MiniWordPicture picture,
+            long cx,
+            long cy)
         {
             run.Add(new XElement(
                 part.WordNamespace + "drawing",
@@ -1070,8 +1254,8 @@ namespace Apache.Luovell
                             picture.VerticalPositionOffset * 9525)),
                     new XElement(
                         part.DrawingNamespace + "extent",
-                        new XAttribute("cx", picture.Cx),
-                        new XAttribute("cy", picture.Cy)),
+                        new XAttribute("cx", cx),
+                        new XAttribute("cy", cy)),
                     new XElement(
                         part.DrawingNamespace + "effectExtent",
                         new XAttribute("l", "0"),
@@ -1081,7 +1265,7 @@ namespace Apache.Luovell
                     new XElement(part.DrawingNamespace + "wrapNone"),
                     CreateDrawingProperties(package, part, picture),
                     new XElement(part.DrawingNamespace + "cNvGraphicFramePr"),
-                    CreateGraphic(part, relationshipId, picture))));
+                    CreateGraphic(part, relationshipId, picture, cx, cy))));
         }
 
         private static XElement CreateDrawingProperties(
@@ -1098,7 +1282,9 @@ namespace Apache.Luovell
         private static XElement CreateGraphic(
             MiniWordPart part,
             string relationshipId,
-            MiniWordPicture picture)
+            MiniWordPicture picture,
+            long cx,
+            long cy)
         {
             return new XElement(
                 part.DrawingMainNamespace + "graphic",
@@ -1140,8 +1326,8 @@ namespace Apache.Luovell
                                     new XAttribute("y", "0")),
                                 new XElement(
                                     part.DrawingMainNamespace + "ext",
-                                    new XAttribute("cx", picture.Cx),
-                                    new XAttribute("cy", picture.Cy))),
+                                    new XAttribute("cx", cx),
+                                    new XAttribute("cy", cy))),
                             new XElement(
                                 part.DrawingMainNamespace + "prstGeom",
                                 new XAttribute("prst", "rect"),

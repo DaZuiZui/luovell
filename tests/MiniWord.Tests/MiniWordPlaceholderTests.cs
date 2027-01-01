@@ -123,6 +123,28 @@ public class MiniWordPlaceholderTests
     }
 
     [Fact]
+    public void SaveAsByTemplate_PreservesSpacesNextToAFormattedForeach()
+    {
+        var template = new Paragraph(
+            new Run(new Text("Guests")),
+            new Run(new Text("  ")),
+            new Run(new Text("{{foreach")),
+            new Run(new RunProperties(new Bold()), new Text("{{Items.Name}}")),
+            new Run(new Text("endforeach}}")));
+        var values = new Dictionary<string, object>
+        {
+            ["Items"] = new List<MiniWordForeach> { new() { Value = new() { ["Name"] = "Ada" } } }
+        };
+
+        var paragraph = Assert.Single(RenderParagraphs(values, template));
+
+        Assert.Equal("Guests  Ada", paragraph.InnerText);
+        var spaces = Assert.Single(paragraph.Descendants<Text>(), t => t.Text == "  ");
+        Assert.Equal(SpaceProcessingModeValues.Preserve, spaces.Space?.Value);
+        Assert.Equal("Ada", Assert.Single(paragraph.Elements<Run>(), r => r.RunProperties?.Bold != null).InnerText);
+    }
+
+    [Fact]
     public void SaveAsByTemplate_PreservesSpacesBetweenPlaceholdersInTheirOwnRun()
     {
         var paragraph = Render(new { first = "A", second = "B" }, "{{first}}", "  ", "{{second}}");
