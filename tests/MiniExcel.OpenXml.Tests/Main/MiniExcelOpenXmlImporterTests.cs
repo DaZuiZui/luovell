@@ -16,6 +16,8 @@
 // under the License.
 
 using ExcelDataReader;
+using ClosedXML.Excel;
+using System.Text.RegularExpressions;
 using Apache.Luovell.Core.Exceptions;
 using Apache.Luovell.OpenXml.Tests.Utils;
 using Apache.Luovell.Tests.Common.Utils;
@@ -427,6 +429,70 @@ public class MiniExcelOpenXmlImporterTests(ITestOutputHelper output)
         Assert.Equal(TimeSpan.FromSeconds(11), (TimeSpan)row.Duration);
     }
 
+    private sealed class DurationRow
+    {
+        public TimeSpan? Total { get; set; }
+    }
+
+    [Fact]
+    public void CustomDurationFormatReadsAsTimeSpan()
+    {
+        using var path = AutoDeletingPath.Create();
+        using (var workbook = new XLWorkbook())
+        {
+            var sheet = workbook.AddWorksheet();
+            sheet.Cell("A1").Value = "Total";
+            sheet.Cell("A2").Value = 1.260416666666667;
+            sheet.Cell("A3").Value = 0.3125;
+            sheet.Range("A2:A3").Style.NumberFormat.Format = "[h]:mm";
+            workbook.SaveAs(path.ToString());
+        }
+
+        var row = _excelImporter.Query(path.ToString(), true).First();
+        Assert.Equal(new TimeSpan(30, 15, 0), (TimeSpan)row.Total);
+
+        var rows = _excelImporter.Query<DurationRow>(path.ToString()).ToList();
+        Assert.Equal(new TimeSpan(30, 15, 0), rows[0].Total);
+        Assert.Equal(new TimeSpan(7, 30, 0), rows[1].Total);
+    }
+
+    [Fact]
+    public void CustomDurationFormatUsesApplicableSectionAndRange()
+    {
+        using var path = AutoDeletingPath.Create();
+        using (var workbook = new XLWorkbook())
+        {
+            var sheet = workbook.AddWorksheet();
+            sheet.Cell("A1").Value = "Negative";
+            sheet.Cell("A2").Value = -2.5;
+            sheet.Cell("A2").Style.NumberFormat.Format = "[h]:mm;0.00";
+
+            sheet.Cell("B1").Value = "Conditional";
+            sheet.Cell("B2").Value = 2.5;
+            sheet.Cell("B2").Style.NumberFormat.Format = "[<1][h]:mm;0.00";
+
+            sheet.Cell("C1").Value = "Date";
+            sheet.Cell("C2").Value = 45000;
+            sheet.Cell("C2").Style.NumberFormat.Format = "yyyy-mm-dd;[h]:mm";
+
+            sheet.Cell("D1").Value = "Color";
+            sheet.Cell("D2").Value = 1.5;
+            sheet.Cell("D2").Style.NumberFormat.Format = "[Magenta]0.00";
+
+            sheet.Cell("E1").Value = "Overflow";
+            sheet.Cell("E2").Value = 11000000d;
+            sheet.Cell("E2").Style.NumberFormat.Format = "[h]:mm";
+            workbook.SaveAs(path.ToString());
+        }
+
+        var row = _excelImporter.Query(path.ToString(), true).Single();
+        Assert.Equal(-2.5d, row.Negative);
+        Assert.Equal(2.5d, row.Conditional);
+        Assert.Equal(new DateTime(2023, 3, 15), row.Date);
+        Assert.Equal(1.5d, row.Color);
+        Assert.Equal(11000000d, row.Overflow);
+    }
+
     [Fact]
     public void TestDatetimeSpanFormat_ClosedXml()
     {
@@ -470,7 +536,31 @@ public class MiniExcelOpenXmlImporterTests(ITestOutputHelper output)
     [Fact]
     public void QuerySheetWithoutRAttribute()
     {
-        var path = PathHelper.GetFile("xlsx/TestWihoutRAttribute.xlsx");
+        using var file = AutoDeletingPath.Create();
+        using (var workbook = new XLWorkbook())
+        {
+            var sheet = workbook.AddWorksheet("mySheet");
+            sheet.Cell("A1").Value = 1;
+            sheet.Cell("A2").Value = 1;
+            sheet.Cell("B2").Value = "\"<>+}{\\nHello World";
+            sheet.Cell("C2").Value = true;
+            sheet.Cell("D2").Value = "2021-03-16T19:10:21";
+            sheet.Cell("E2").Value = 1;
+            workbook.SaveAs(file.ToString());
+        }
+
+        using (var archive = ZipFile.Open(file.ToString(), ZipArchiveMode.Update))
+        {
+            var entry = archive.GetEntry("xl/worksheets/sheet1.xml")!;
+            using var reader = new StreamReader(entry.Open());
+            var xml = reader.ReadToEnd();
+            reader.Dispose();
+            entry.Delete();
+            using var writer = new StreamWriter(archive.CreateEntry(entry.FullName).Open());
+            writer.Write(Regex.Replace(xml, " r=\"[A-Z]+[0-9]+\"", ""));
+        }
+
+        var path = file.ToString();
         using var stream = File.OpenRead(path);
         var rows = _excelImporter.Query(stream).ToList();
         var keys = (rows.First() as IDictionary<string, object>)!.Keys;
@@ -492,8 +582,9 @@ public class MiniExcelOpenXmlImporterTests(ITestOutputHelper output)
     [Fact]
     public void FixDimensionJustOneColumnParsingError_Test()
     {
-        var path = PathHelper.GetFile("xlsx/TestDimensionC3.xlsx");
-        using var stream = File.OpenRead(path);
+        using var file = AutoDeletingPath.Create();
+        WorkbookFixture.CreateSingleCellDimension(file.ToString());
+        using var stream = File.OpenRead(file.ToString());
         var rows = _excelImporter.Query(stream).ToList();
         var keys = ((IDictionary<string, object>)rows.First()).Keys;
         Assert.Equal(3, keys.Count);
@@ -543,11 +634,19 @@ public class MiniExcelOpenXmlImporterTests(ITestOutputHelper output)
     [Fact]
     public void TestStirctOpenXml()
     {
-        var path = PathHelper.GetFile("xlsx/TestStrictOpenXml.xlsx");
-        var columns = _excelImporter.GetColumnNames (path);
+        using var path = AutoDeletingPath.Create();
+        WorkbookFixture.CreateStrict(path.FilePath);
+        using (var archive = ZipFile.OpenRead(path.FilePath))
+        {
+            using var reader = new StreamReader(archive.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+            Assert.Contains(
+                "http://purl.oclc.org/ooxml/spreadsheetml/main",
+                reader.ReadToEnd());
+        }
+        var columns = _excelImporter.GetColumnNames(path.FilePath);
         Assert.Equal(["A", "B", "C"], columns);
 
-        var rows = _excelImporter.Query(path).ToList();
+        var rows = _excelImporter.Query(path.FilePath).ToList();
         Assert.Equal(rows[0].A, "title1");
         Assert.Equal(rows[0].B, "title2");
         Assert.Equal(rows[0].C, "title3");
